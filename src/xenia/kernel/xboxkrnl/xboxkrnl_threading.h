@@ -1,0 +1,117 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2015 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#ifndef XENIA_KERNEL_XBOXKRNL_XBOXKRNL_THREADING_H_
+#define XENIA_KERNEL_XBOXKRNL_XBOXKRNL_THREADING_H_
+
+#include "xenia/kernel/util/shim_utils.h"
+#include "xenia/xbox.h"
+
+namespace xe {
+namespace kernel {
+struct X_KEVENT;
+class XThread;
+
+namespace xboxkrnl {
+
+uint32_t xeNtSetEvent(uint32_t handle, xe::be<uint32_t>* previous_state_ptr);
+
+uint32_t xeNtClearEvent(uint32_t handle);
+
+uint32_t xeNtWaitForMultipleObjectsEx(uint32_t count, xe::be<uint32_t>* handles,
+                                      uint32_t wait_type, uint32_t wait_mode,
+                                      uint32_t alertable,
+                                      uint64_t* timeout_ptr);
+
+uint32_t xeKeWaitForSingleObject(void* object_ptr, uint32_t wait_reason,
+                                 uint32_t processor_mode, uint32_t alertable,
+                                 uint64_t* timeout_ptr);
+
+uint32_t NtWaitForSingleObjectEx(uint32_t object_handle, uint32_t wait_mode,
+                                 uint32_t alertable, uint64_t* timeout_ptr);
+
+uint32_t xeKeSetEvent(X_KEVENT* event_ptr, uint32_t increment, uint32_t wait);
+
+uint32_t KeDelayExecutionThread(uint32_t processor_mode, uint32_t alertable,
+                                uint64_t* interval_ptr,
+                                cpu::ppc::PPCContext* ctx);
+
+uint32_t ExCreateThread(xe::be<uint32_t>* handle_ptr, uint32_t stack_size,
+                        xe::be<uint32_t>* thread_id_ptr,
+                        uint32_t xapi_thread_startup, uint32_t start_address,
+                        uint32_t start_context, uint32_t creation_flags);
+
+uint32_t ExTerminateThread(uint32_t exit_code);
+
+uint32_t NtResumeThread(uint32_t handle, uint32_t* suspend_count_ptr);
+
+uint32_t NtClose(uint32_t handle);
+void xeKeInitializeApc(XAPC* apc, uint32_t thread_ptr, uint32_t kernel_routine,
+                       uint32_t rundown_routine, uint32_t normal_routine,
+                       uint32_t apc_mode, uint32_t normal_context);
+uint32_t xeKeInsertQueueApc(XAPC* apc, uint32_t arg1, uint32_t arg2,
+                            uint32_t priority_increment,
+                            cpu::ppc::PPCContext* context);
+uint32_t xeInsertQueueApcAndWake(XThread* thread, XAPC* apc, uint32_t arg1,
+                                 uint32_t arg2, cpu::ppc::PPCContext* context);
+uint32_t xeKeRemoveQueueApc(XAPC* apc, cpu::ppc::PPCContext* context);
+uint32_t xeNtQueueApcThread(uint32_t thread_handle, uint32_t apc_routine,
+                            uint32_t apc_routine_context, uint32_t arg1,
+                            uint32_t arg2, uint32_t apc_mode,
+                            cpu::ppc::PPCContext* context);
+void xeKfLowerIrql(PPCContext* ctx, unsigned char new_irql);
+unsigned char xeKfRaiseIrql(PPCContext* ctx, unsigned char new_irql);
+
+void xeKeKfReleaseSpinLock(PPCContext* ctx, X_KSPINLOCK* lock,
+                           uint32_t old_irql, bool change_irql = true);
+uint32_t xeKeKfAcquireSpinLock(PPCContext* ctx, X_KSPINLOCK* lock,
+                               bool change_irql = true);
+
+X_STATUS xeProcessUserApcs(PPCContext* ctx);
+
+// Runs queued kernel-mode APCs at the wait/yield/delay shims, alertable or
+// not, like the real kernel's next-boundary delivery. Wait-transparent, the
+// wait proceeds normally after. No-op above PASSIVE_LEVEL or when nested.
+// Returns true if any ran.
+bool xeProcessKernelApcs(PPCContext* ctx);
+
+// Runs the DPCs this guest thread queued while a DPC ran, before it leaves
+// DISPATCH_LEVEL. Called with the DPC still active.
+void xeRunDeferredDpcs(PPCContext* ctx);
+
+// Calls a DPC's routine with |arg1| and |arg2| as its system arguments.
+// Called with the DPC active.
+void xeRunDpc(PPCContext* ctx, uint32_t dpc_ptr, uint32_t arg1, uint32_t arg2);
+
+void xeRundownApcs(PPCContext* ctx);
+uint32_t xeKeGetCurrentProcessType(PPCContext* context);
+void xeKeSetCurrentProcessType(uint32_t type, PPCContext* context);
+
+enum CreateThreadFlags : uint32_t {
+  ThreadInitiallySuspended = 0x00000001,
+  SystemThread = 0x00000002,
+  TLSStatic = 0x00000008,
+  PriorityClass1 = 0x00000020,
+  PriorityClass2 = 0x00000040,
+  ReturnKThreadPtr = 0x00000080,
+  TitleExecutionThread = 0x00000100,
+  Hidden = 0x00000400,
+  AffinityCpu0 = 0x01000000,
+  AffinityCpu1 = 0x02000000,
+  AffinityCpu2 = 0x04000000,
+  AffinityCpu3 = 0x08000000,
+  AffinityCpu4 = 0x10000000,
+  AffinityCpu5 = 0x20000000,
+};
+
+}  // namespace xboxkrnl
+}  // namespace kernel
+}  // namespace xe
+
+#endif  // XENIA_KERNEL_XBOXKRNL_XBOXKRNL_THREADING_H_

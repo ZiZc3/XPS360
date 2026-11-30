@@ -1,0 +1,1103 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2020 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#ifndef XENIA_GPU_VULKAN_DEFERRED_COMMAND_BUFFER_H_
+#define XENIA_GPU_VULKAN_DEFERRED_COMMAND_BUFFER_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>   // XPS360 4e (dcb includes)
+#include <new>
+#include <utility>
+#include <vector>
+
+#include "xenia/base/assert.h"
+#include "xenia/base/math.h"
+#include "xenia/ui/vulkan/vulkan_api.h"
+#include "xenia/gpu/vulkan/xps360_rp2.h"  // XPS360 rp2 dcb include
+#include "xenia/gpu/vulkan/xps360_uber_state.h"  // XPS360 5u include
+#include "xenia/gpu/vulkan/xps360_ss.h"  // XPS360 ss d-include
+
+namespace xe {
+namespace gpu {
+namespace vulkan {
+
+class VulkanCommandProcessor;
+
+// XPS360 4e (dcb helpers). Set from ps5_dcb_noinit / ps5_dcb_inline_copy when
+// a DeferredCommandBuffer is made (deferred_command_buffer.cc).
+inline bool xps360_dcb_noinit = true;
+inline bool xps360_dcb_inline_copy = true;
+
+// The stream's allocator: resize() default-initialises (no zero fill, so no
+// memset call per recorded command) while xps360_dcb_noinit is set.
+template <typename T>
+struct Xps360DcbAllocator {
+  using value_type = T;
+  Xps360DcbAllocator() noexcept = default;
+  template <typename U>
+  Xps360DcbAllocator(const Xps360DcbAllocator<U>&) noexcept {}
+  T* allocate(size_t n) { return std::allocator<T>().allocate(n); }
+  void deallocate(T* p, size_t n) noexcept {
+    std::allocator<T>().deallocate(p, n);
+  }
+  template <typename U>
+  void construct(U* p) noexcept {
+    if (xps360_dcb_noinit) {
+      ::new (static_cast<void*>(p)) U;
+    } else {
+      ::new (static_cast<void*>(p)) U();
+    }
+  }
+  template <typename U, typename... Args>
+  void construct(U* p, Args&&... args) {
+    ::new (static_cast<void*>(p)) U(std::forward<Args>(args)...);
+  }
+  template <typename U>
+  bool operator==(const Xps360DcbAllocator<U>&) const noexcept {
+    return true;
+  }
+  template <typename U>
+  bool operator!=(const Xps360DcbAllocator<U>&) const noexcept {
+    return false;
+  }
+};
+
+// The small arrays a command carries: up to 128 bytes copied inline (8-byte
+// words, then the tail), not by a libc memcpy call. The empty asm keeps the
+// compiler from turning the loop back into a memcpy call.
+inline void Xps360DcbCopy(void* dst, const void* src, size_t n) {
+  if (!xps360_dcb_inline_copy || n > 128) {
+    std::memcpy(dst, src, n);
+    return;
+  }
+  uint8_t* d = static_cast<uint8_t*>(dst);
+  const uint8_t* s = static_cast<const uint8_t*>(src);
+  while (n >= 8) {
+    uint64_t v;
+    __builtin_memcpy(&v, s, 8);
+    __builtin_memcpy(d, &v, 8);
+    d += 8;
+    s += 8;
+    n -= 8;
+    __asm__ volatile("");
+  }
+  if (n >= 4) {
+    uint32_t v;
+    __builtin_memcpy(&v, s, 4);
+    __builtin_memcpy(d, &v, 4);
+    d += 4;
+    s += 4;
+    n -= 4;
+  }
+  while (n) {
+    *d++ = *s++;
+    --n;
+    __asm__ volatile("");
+  }
+}
+
+class DeferredCommandBuffer {
+ public:
+  DeferredCommandBuffer(const VulkanCommandProcessor& command_processor,
+                        size_t initial_size_bytes = 1024 * 1024);
+
+  void Reset();
+  void Execute(VkCommandBuffer command_buffer);
+  // XPS360 2j: hand the recorded commands to another instance.
+  void SwapStream(DeferredCommandBuffer& other) {
+    command_stream_.swap(other.command_stream_);
+    // XPS360 xd1 h-swap: the cursor and the head travel with the stream.
+    std::swap(xps360_cursor_, other.xps360_cursor_);
+    std::swap(xps360_used_, other.xps360_used_);
+    xps360_head_.swap(other.xps360_head_);
+  }
+  // XPS360 xd1: recorded length (the cursor, or the vector's size when off).
+  size_t Xps360Length() const {
+    return xps360_cursor_ ? xps360_used_ : command_stream_.size();
+  }
+  // XPS360 rp2 stream: hash of the state-part commands recorded from
+  // `from_elements` on - pipeline binds, index binds (buffer + offset only for
+  // keep_a / keep_b = the shared-memory buffers), draws, conditional
+  // rendering, the Xps360 binds (kind). Window part (viewport, scissor, depth
+  // bias, blend, stencil), descriptor binds (per-band handles and offsets),
+  // render passes, barriers, copies, queries and labels are left out.
+  template <typename T>
+  static uint64_t Xps360Rp2Bits(T v) {
+    uint64_t r = 0;
+    std::memcpy(&r, &v, sizeof(v) < sizeof(r) ? sizeof(v) : sizeof(r));
+    return r;
+  }
+  uint64_t Xps360Rp2StreamHash(size_t from_elements, uint64_t keep_a,
+                               uint64_t keep_b) const {
+    namespace r2 = ::xe::gpu::vulkan::xps360_rp2;
+    uint64_t h = 0x5250325354524D00ull;
+    const uintmax_t* const s = command_stream_.data();
+    const size_t end = Xps360Length();
+    size_t at = from_elements;
+    while (at + kCommandHeaderSizeElements <= end) {
+      const CommandHeader& hd = *reinterpret_cast<const CommandHeader*>(s + at);
+      const void* a = s + at + kCommandHeaderSizeElements;
+      switch (hd.command) {
+        case Command::kVkBindPipeline: {
+          const auto& x = *static_cast<const ArgsVkBindPipeline*>(a);
+          h = r2::Step(h, r2::kKPipeline, uint64_t(x.pipeline_bind_point),
+                       Xps360Rp2Bits(x.pipeline), 0);
+        } break;
+        case Command::kVkBindIndexBuffer: {
+          const auto& x = *static_cast<const ArgsVkBindIndexBuffer*>(a);
+          const uint64_t b = Xps360Rp2Bits(x.buffer);
+          const bool keep = b == keep_a || b == keep_b;
+          h = r2::Step(h, r2::kKIndex, uint64_t(x.index_type), keep ? b : 0,
+                       keep ? uint64_t(x.offset) : 0);
+        } break;
+        case Command::kVkDraw: {
+          const auto& x = *static_cast<const ArgsVkDraw*>(a);
+          h = r2::Step(h, r2::kKDraw,
+                       uint64_t(x.vertex_count) | uint64_t(x.instance_count) << 32,
+                       uint64_t(x.first_vertex) | uint64_t(x.first_instance) << 32,
+                       0);
+        } break;
+        case Command::kVkDrawIndexed: {
+          const auto& x = *static_cast<const ArgsVkDrawIndexed*>(a);
+          h = r2::Step(h, r2::kKDrawIndexed,
+                       uint64_t(x.index_count) | uint64_t(x.instance_count) << 32,
+                       uint64_t(x.first_index) |
+                           uint64_t(uint32_t(x.vertex_offset)) << 32,
+                       uint64_t(x.first_instance));
+        } break;
+        case Command::kVkBeginConditionalRenderingEXT: {
+          const auto& x =
+              *static_cast<const ArgsVkBeginConditionalRenderingEXT*>(a);
+          h = r2::Step(h, r2::kKCondBegin, Xps360Rp2Bits(x.buffer),
+                       uint64_t(x.offset), uint64_t(x.flags));
+        } break;
+        case Command::kVkEndConditionalRenderingEXT:
+          h = r2::Step(h, r2::kKCondEnd, 0, 0, 0);
+          break;
+        case Command::kXps360BindPipelineLate:
+        case Command::kXps360Ss:
+        case Command::kXps360Uber:
+        case Command::kXps360Ds2:
+          h = r2::Step(h, r2::kKXps360, uint64_t(hd.command), 0, 0);
+          break;
+        default:
+          break;
+      }
+      at += kCommandHeaderSizeElements + hd.arguments_size_elements;
+    }
+    return h;
+  }
+  // XPS360 xd2: commands replayed before this buffer's own, followed by one
+  // transfer-write -> everything barrier (hoisted shared-memory uploads).
+  DeferredCommandBuffer& Xps360Head() {
+    if (!xps360_head_) {
+      xps360_head_ =
+          std::make_unique<DeferredCommandBuffer>(command_processor_, 65536);
+    }
+    return *xps360_head_;
+  }
+
+  // render_pass_begin->pNext must be null.
+  void CmdVkBeginRenderPass(
+      const VkRenderPassBeginInfo* render_pass_begin,
+      VkSubpassContents contents,
+      const VkSampleLocationsInfoEXT* sample_locations = nullptr,
+      bool has_depth_attachment = false) {
+    assert_null(render_pass_begin->pNext);
+    size_t arguments_size = sizeof(ArgsVkBeginRenderPass);
+    uint32_t clear_value_count = render_pass_begin->clearValueCount;
+    size_t clear_values_offset = 0;
+    if (clear_value_count) {
+      arguments_size = xe::align(arguments_size, alignof(VkClearValue));
+      clear_values_offset = arguments_size;
+      arguments_size += sizeof(VkClearValue) * clear_value_count;
+    }
+    size_t sample_locations_offset = 0;
+    if (sample_locations) {
+      arguments_size = xe::align(arguments_size, alignof(VkSampleLocationEXT));
+      sample_locations_offset = arguments_size;
+      arguments_size +=
+          sizeof(VkSampleLocationEXT) * sample_locations->sampleLocationsCount;
+    }
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkBeginRenderPass, arguments_size));
+    auto& args = *reinterpret_cast<ArgsVkBeginRenderPass*>(args_ptr);
+    args.render_pass = render_pass_begin->renderPass;
+    args.framebuffer = render_pass_begin->framebuffer;
+    args.render_area = render_pass_begin->renderArea;
+    args.clear_value_count = clear_value_count;
+    args.contents = contents;
+    args.sample_locations_count =
+        sample_locations ? sample_locations->sampleLocationsCount : 0;
+    args.has_depth_attachment = has_depth_attachment;
+    if (sample_locations) {
+      args.sample_locations_per_pixel =
+          sample_locations->sampleLocationsPerPixel;
+      args.sample_location_grid_size = sample_locations->sampleLocationGridSize;
+      std::memcpy(args_ptr + sample_locations_offset,
+                  sample_locations->pSampleLocations,
+                  sizeof(VkSampleLocationEXT) * args.sample_locations_count);
+    }
+    if (clear_value_count) {
+      std::memcpy(args_ptr + clear_values_offset,
+                  render_pass_begin->pClearValues,
+                  sizeof(VkClearValue) * clear_value_count);
+    }
+  }
+
+  void CmdVkBindDescriptorSets(VkPipelineBindPoint pipeline_bind_point,
+                               VkPipelineLayout layout, uint32_t first_set,
+                               uint32_t descriptor_set_count,
+                               const VkDescriptorSet* descriptor_sets,
+                               uint32_t dynamic_offset_count,
+                               const uint32_t* dynamic_offsets) {
+    size_t arguments_size =
+        xe::align(sizeof(ArgsVkBindDescriptorSets), alignof(VkDescriptorSet));
+    size_t descriptor_sets_offset = arguments_size;
+    arguments_size += sizeof(VkDescriptorSet) * descriptor_set_count;
+    size_t dynamic_offsets_offset = 0;
+    if (dynamic_offset_count) {
+      arguments_size = xe::align(arguments_size, alignof(uint32_t));
+      dynamic_offsets_offset = arguments_size;
+      arguments_size += sizeof(uint32_t) * dynamic_offset_count;
+    }
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkBindDescriptorSets, arguments_size));
+    auto& args = *reinterpret_cast<ArgsVkBindDescriptorSets*>(args_ptr);
+    args.pipeline_bind_point = pipeline_bind_point;
+    args.layout = layout;
+    args.first_set = first_set;
+    args.descriptor_set_count = descriptor_set_count;
+    args.dynamic_offset_count = dynamic_offset_count;
+    Xps360DcbCopy(args_ptr + descriptor_sets_offset, descriptor_sets,
+                  sizeof(VkDescriptorSet) * descriptor_set_count);
+    if (dynamic_offset_count) {
+      Xps360DcbCopy(args_ptr + dynamic_offsets_offset, dynamic_offsets,
+                    sizeof(uint32_t) * dynamic_offset_count);
+    }
+  }
+
+  void CmdVkBindIndexBuffer(VkBuffer buffer, VkDeviceSize offset,
+                            VkIndexType index_type) {
+    auto& args = *reinterpret_cast<ArgsVkBindIndexBuffer*>(WriteCommand(
+        Command::kVkBindIndexBuffer, sizeof(ArgsVkBindIndexBuffer)));
+    args.buffer = buffer;
+    args.offset = offset;
+    args.index_type = index_type;
+  }
+
+  void CmdVkBindPipeline(VkPipelineBindPoint pipeline_bind_point,
+                         VkPipeline pipeline) {
+    auto& args = *reinterpret_cast<ArgsVkBindPipeline*>(
+        WriteCommand(Command::kVkBindPipeline, sizeof(ArgsVkBindPipeline)));
+    args.pipeline_bind_point = pipeline_bind_point;
+    args.pipeline = pipeline;
+  }
+
+  void CmdVkBindVertexBuffers(uint32_t first_binding, uint32_t binding_count,
+                              const VkBuffer* buffers,
+                              const VkDeviceSize* offsets) {
+    size_t arguments_size =
+        xe::align(sizeof(ArgsVkBindVertexBuffers), alignof(VkBuffer));
+    size_t buffers_offset = arguments_size;
+    arguments_size =
+        xe::align(arguments_size + sizeof(VkBuffer) * binding_count,
+                  alignof(VkDeviceSize));
+    size_t offsets_offset = arguments_size;
+    arguments_size += sizeof(VkDeviceSize) * binding_count;
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkBindVertexBuffers, arguments_size));
+    auto& args = *reinterpret_cast<ArgsVkBindVertexBuffers*>(args_ptr);
+    args.first_binding = first_binding;
+    args.binding_count = binding_count;
+    Xps360DcbCopy(args_ptr + buffers_offset, buffers,
+                  sizeof(VkBuffer) * binding_count);
+    Xps360DcbCopy(args_ptr + offsets_offset, offsets,
+                  sizeof(VkDeviceSize) * binding_count);
+  }
+
+  void CmdVkBeginQuery(VkQueryPool query_pool, uint32_t query,
+                       VkQueryControlFlags flags) {
+    auto& args = *reinterpret_cast<ArgsVkBeginQuery*>(
+        WriteCommand(Command::kVkBeginQuery, sizeof(ArgsVkBeginQuery)));
+    args.query_pool = query_pool;
+    args.query = query;
+    args.flags = flags;
+  }
+
+  void CmdVkEndQuery(VkQueryPool query_pool, uint32_t query) {
+    auto& args = *reinterpret_cast<ArgsVkEndQuery*>(
+        WriteCommand(Command::kVkEndQuery, sizeof(ArgsVkEndQuery)));
+    args.query_pool = query_pool;
+    args.query = query;
+  }
+
+  void CmdVkCopyQueryPoolResults(VkQueryPool query_pool, uint32_t first_query,
+                                 uint32_t query_count, VkBuffer dst_buffer,
+                                 VkDeviceSize dst_offset, VkDeviceSize stride,
+                                 VkQueryResultFlags flags) {
+    auto& args = *reinterpret_cast<ArgsVkCopyQueryPoolResults*>(WriteCommand(
+        Command::kVkCopyQueryPoolResults, sizeof(ArgsVkCopyQueryPoolResults)));
+    args.query_pool = query_pool;
+    args.first_query = first_query;
+    args.query_count = query_count;
+    args.dst_buffer = dst_buffer;
+    args.dst_offset = dst_offset;
+    args.stride = stride;
+    args.flags = flags;
+  }
+
+  void CmdVkBeginConditionalRenderingEXT(VkBuffer buffer, VkDeviceSize offset,
+                                         VkConditionalRenderingFlagsEXT flags) {
+    auto& args = *reinterpret_cast<ArgsVkBeginConditionalRenderingEXT*>(
+        WriteCommand(Command::kVkBeginConditionalRenderingEXT,
+                     sizeof(ArgsVkBeginConditionalRenderingEXT)));
+    args.buffer = buffer;
+    args.offset = offset;
+    args.flags = flags;
+  }
+
+  void CmdVkEndConditionalRenderingEXT() {
+    WriteCommand(Command::kVkEndConditionalRenderingEXT, 0);
+  }
+
+  void CmdVkResetQueryPool(VkQueryPool query_pool, uint32_t first_query,
+                           uint32_t query_count) {
+    auto& args = *reinterpret_cast<ArgsVkResetQueryPool*>(
+        WriteCommand(Command::kVkResetQueryPool, sizeof(ArgsVkResetQueryPool)));
+    args.query_pool = query_pool;
+    args.first_query = first_query;
+    args.query_count = query_count;
+  }
+
+  void CmdClearAttachmentsEmplace(uint32_t attachment_count,
+                                  VkClearAttachment*& attachments_out,
+                                  uint32_t rect_count,
+                                  VkClearRect*& rects_out) {
+    size_t arguments_size =
+        xe::align(sizeof(ArgsVkClearAttachments), alignof(VkClearAttachment));
+    size_t attachments_offset = arguments_size;
+    arguments_size =
+        xe::align(arguments_size + sizeof(VkClearAttachment) * attachment_count,
+                  alignof(VkClearRect));
+    size_t rects_offset = arguments_size;
+    arguments_size += sizeof(VkClearRect) * rect_count;
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkClearAttachments, arguments_size));
+    auto& args = *reinterpret_cast<ArgsVkClearAttachments*>(args_ptr);
+    args.attachment_count = attachment_count;
+    args.rect_count = rect_count;
+    attachments_out =
+        reinterpret_cast<VkClearAttachment*>(args_ptr + attachments_offset);
+    rects_out = reinterpret_cast<VkClearRect*>(args_ptr + rects_offset);
+  }
+  void CmdVkClearAttachments(uint32_t attachment_count,
+                             const VkClearAttachment* attachments,
+                             uint32_t rect_count, const VkClearRect* rects) {
+    VkClearAttachment* attachments_arg;
+    VkClearRect* rects_arg;
+    CmdClearAttachmentsEmplace(attachment_count, attachments_arg, rect_count,
+                               rects_arg);
+    std::memcpy(attachments_arg, attachments,
+                sizeof(VkClearAttachment) * attachment_count);
+    std::memcpy(rects_arg, rects, sizeof(VkClearRect) * rect_count);
+  }
+
+  VkImageSubresourceRange* CmdClearColorImageEmplace(
+      VkImage image, VkImageLayout image_layout, const VkClearColorValue* color,
+      uint32_t range_count) {
+    const size_t header_size = xe::align(sizeof(ArgsVkClearColorImage),
+                                         alignof(VkImageSubresourceRange));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(WriteCommand(
+        Command::kVkClearColorImage,
+        header_size + sizeof(VkImageSubresourceRange) * range_count));
+    auto& args = *reinterpret_cast<ArgsVkClearColorImage*>(args_ptr);
+    args.image = image;
+    args.image_layout = image_layout;
+    args.color = *color;
+    args.range_count = range_count;
+    return reinterpret_cast<VkImageSubresourceRange*>(args_ptr + header_size);
+  }
+  void CmdVkClearColorImage(VkImage image, VkImageLayout image_layout,
+                            const VkClearColorValue* color,
+                            uint32_t range_count,
+                            const VkImageSubresourceRange* ranges) {
+    std::memcpy(
+        CmdClearColorImageEmplace(image, image_layout, color, range_count),
+        ranges, sizeof(VkImageSubresourceRange) * range_count);
+  }
+
+  VkBufferCopy* CmdCopyBufferEmplace(VkBuffer src_buffer, VkBuffer dst_buffer,
+                                     uint32_t region_count) {
+    const size_t header_size =
+        xe::align(sizeof(ArgsVkCopyBuffer), alignof(VkBufferCopy));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkCopyBuffer,
+                     header_size + sizeof(VkBufferCopy) * region_count));
+    auto& args = *reinterpret_cast<ArgsVkCopyBuffer*>(args_ptr);
+    args.src_buffer = src_buffer;
+    args.dst_buffer = dst_buffer;
+    args.region_count = region_count;
+    return reinterpret_cast<VkBufferCopy*>(args_ptr + header_size);
+  }
+  void CmdVkCopyBuffer(VkBuffer src_buffer, VkBuffer dst_buffer,
+                       uint32_t region_count, const VkBufferCopy* regions) {
+    std::memcpy(CmdCopyBufferEmplace(src_buffer, dst_buffer, region_count),
+                regions, sizeof(VkBufferCopy) * region_count);
+  }
+
+  VkBufferImageCopy* CmdCopyBufferToImageEmplace(VkBuffer src_buffer,
+                                                 VkImage dst_image,
+                                                 VkImageLayout dst_image_layout,
+                                                 uint32_t region_count) {
+    const size_t header_size =
+        xe::align(sizeof(ArgsVkCopyBufferToImage), alignof(VkBufferImageCopy));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkCopyBufferToImage,
+                     header_size + sizeof(VkBufferImageCopy) * region_count));
+    auto& args = *reinterpret_cast<ArgsVkCopyBufferToImage*>(args_ptr);
+    args.src_buffer = src_buffer;
+    args.dst_image = dst_image;
+    args.dst_image_layout = dst_image_layout;
+    args.region_count = region_count;
+    return reinterpret_cast<VkBufferImageCopy*>(args_ptr + header_size);
+  }
+  void CmdVkCopyBufferToImage(VkBuffer src_buffer, VkImage dst_image,
+                              VkImageLayout dst_image_layout,
+                              uint32_t region_count,
+                              const VkBufferImageCopy* regions) {
+    std::memcpy(CmdCopyBufferToImageEmplace(src_buffer, dst_image,
+                                            dst_image_layout, region_count),
+                regions, sizeof(VkBufferImageCopy) * region_count);
+  }
+
+  void CmdVkFillBuffer(VkBuffer dst_buffer, VkDeviceSize dst_offset,
+                       VkDeviceSize size, uint32_t data) {
+    auto& args = *reinterpret_cast<ArgsVkFillBuffer*>(
+        WriteCommand(Command::kVkFillBuffer, sizeof(ArgsVkFillBuffer)));
+    args.dst_buffer = dst_buffer;
+    args.dst_offset = dst_offset;
+    args.size = size;
+    args.data = data;
+  }
+
+  VkImageBlit* CmdBlitImageEmplace(VkImage src_image,
+                                   VkImageLayout src_image_layout,
+                                   VkImage dst_image,
+                                   VkImageLayout dst_image_layout,
+                                   uint32_t region_count, VkFilter filter) {
+    const size_t header_size =
+        xe::align(sizeof(ArgsVkBlitImage), alignof(VkImageBlit));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkBlitImage,
+                     header_size + sizeof(VkImageBlit) * region_count));
+    auto& args = *reinterpret_cast<ArgsVkBlitImage*>(args_ptr);
+    args.src_image = src_image;
+    args.src_image_layout = src_image_layout;
+    args.dst_image = dst_image;
+    args.dst_image_layout = dst_image_layout;
+    args.region_count = region_count;
+    args.filter = filter;
+    return reinterpret_cast<VkImageBlit*>(args_ptr + header_size);
+  }
+  VkImageCopy* CmdCopyImageEmplace(VkImage src_image,
+                                   VkImageLayout src_image_layout,
+                                   VkImage dst_image,
+                                   VkImageLayout dst_image_layout,
+                                   uint32_t region_count) {
+    const size_t header_size =
+        xe::align(sizeof(ArgsVkCopyImage), alignof(VkImageCopy));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkCopyImage,
+                     header_size + sizeof(VkImageCopy) * region_count));
+    auto& args = *reinterpret_cast<ArgsVkCopyImage*>(args_ptr);
+    args.src_image = src_image;
+    args.src_image_layout = src_image_layout;
+    args.dst_image = dst_image;
+    args.dst_image_layout = dst_image_layout;
+    args.region_count = region_count;
+    return reinterpret_cast<VkImageCopy*>(args_ptr + header_size);
+  }
+  void CmdVkCopyImage(VkImage src_image, VkImageLayout src_image_layout,
+                      VkImage dst_image, VkImageLayout dst_image_layout,
+                      uint32_t region_count, const VkImageCopy* regions) {
+    std::memcpy(CmdCopyImageEmplace(src_image, src_image_layout, dst_image,
+                                    dst_image_layout, region_count),
+                regions, sizeof(VkImageCopy) * region_count);
+  }
+
+  void CmdVkBlitImage(VkImage src_image, VkImageLayout src_image_layout,
+                      VkImage dst_image, VkImageLayout dst_image_layout,
+                      uint32_t region_count, const VkImageBlit* regions,
+                      VkFilter filter) {
+    std::memcpy(CmdBlitImageEmplace(src_image, src_image_layout, dst_image,
+                                    dst_image_layout, region_count, filter),
+                regions, sizeof(VkImageBlit) * region_count);
+  }
+
+  void CmdVkDispatch(uint32_t group_count_x, uint32_t group_count_y,
+                     uint32_t group_count_z) {
+    auto& args = *reinterpret_cast<ArgsVkDispatch*>(
+        WriteCommand(Command::kVkDispatch, sizeof(ArgsVkDispatch)));
+    args.group_count_x = group_count_x;
+    args.group_count_y = group_count_y;
+    args.group_count_z = group_count_z;
+  }
+
+  void CmdVkDraw(uint32_t vertex_count, uint32_t instance_count,
+                 uint32_t first_vertex, uint32_t first_instance) {
+    auto& args = *reinterpret_cast<ArgsVkDraw*>(
+        WriteCommand(Command::kVkDraw, sizeof(ArgsVkDraw)));
+    args.vertex_count = vertex_count;
+    args.instance_count = instance_count;
+    args.first_vertex = first_vertex;
+    args.first_instance = first_instance;
+  }
+
+  void CmdVkDrawIndexed(uint32_t index_count, uint32_t instance_count,
+                        uint32_t first_index, int32_t vertex_offset,
+                        uint32_t first_instance) {
+    auto& args = *reinterpret_cast<ArgsVkDrawIndexed*>(
+        WriteCommand(Command::kVkDrawIndexed, sizeof(ArgsVkDrawIndexed)));
+    args.index_count = index_count;
+    args.instance_count = instance_count;
+    args.first_index = first_index;
+    args.vertex_offset = vertex_offset;
+    args.first_instance = first_instance;
+  }
+
+  void CmdVkEndRenderPass() { WriteCommand(Command::kVkEndRenderPass, 0); }
+
+  // Dynamic rendering (VK_KHR_dynamic_rendering / Vulkan 1.3)
+  // Simpler than CmdVkBeginRenderPass - doesn't need
+  // VkRenderPass/VkFramebuffer.
+  void CmdVkBeginRendering(const VkRenderingInfo* rendering_info);
+  void CmdVkEndRendering() { WriteCommand(Command::kVkEndRendering, 0); }
+
+  // pNext of all barriers must be null, except for VkSampleLocationsInfoEXT.
+  void CmdVkPipelineBarrier(VkPipelineStageFlags src_stage_mask,
+                            VkPipelineStageFlags dst_stage_mask,
+                            VkDependencyFlags dependency_flags,
+                            uint32_t memory_barrier_count,
+                            const VkMemoryBarrier* memory_barriers,
+                            uint32_t buffer_memory_barrier_count,
+                            const VkBufferMemoryBarrier* buffer_memory_barriers,
+                            uint32_t image_memory_barrier_count,
+                            const VkImageMemoryBarrier* image_memory_barriers);
+
+  // XPS360 7s late bind: binds whatever |pipeline| holds when replayed;
+  // VK_NULL_HANDLE (creation failed) drops the draws up to the next bind.
+  void CmdXps360BindPipelineLate(const void* pipeline_atomic) {
+    auto& args = *reinterpret_cast<ArgsXps360BindPipelineLate*>(WriteCommand(
+        Command::kXps360BindPipelineLate, sizeof(ArgsXps360BindPipelineLate)));
+    args.pipeline_atomic = pipeline_atomic;
+  }
+
+  // XPS360 ss d-record: the draw's real pipeline if it exists at replay,
+  // else its two stage objects + every state dynamic (Xps360SsExecute).
+  void CmdXps360Ss(const Xps360SsBind& bind) {
+    std::memcpy(WriteCommand(Command::kXps360Ss, sizeof(bind)), &bind,
+                sizeof(bind));
+  }
+
+  // XPS360 5u record: one uber draw's shader objects + dynamic state.
+  void CmdXps360Uber(const Xps360UberState& state) {
+    std::memcpy(WriteCommand(Command::kXps360Uber, sizeof(state)), &state,
+                sizeof(state));
+  }
+
+  // XPS360 ds2 record: a draw's descriptor binds, filled by stage 2
+  // (xps360_ds2::Out) before the submission is replayed.
+  void CmdXps360Ds2(const void* out) {
+    auto& args = *reinterpret_cast<ArgsXps360Ds2*>(
+        WriteCommand(Command::kXps360Ds2, sizeof(ArgsXps360Ds2)));
+    args.out = out;
+  }
+
+  // XPS360 h4 cmd label: what the next timed commands belong to (kind 1 = game
+  // draw: VS / PS hash + vertex count; 2 = resolve: destination address).
+  void CmdXps360H4(uint32_t kind, uint64_t a, uint64_t b, uint32_t count) {
+    auto& args = *reinterpret_cast<ArgsXps360H4*>(
+        WriteCommand(Command::kXps360H4, sizeof(ArgsXps360H4)));
+    args.a = a;
+    args.b = b;
+    args.kind = kind;
+    args.count = count;
+  }
+
+  void CmdVkPushConstants(VkPipelineLayout layout,
+                          VkShaderStageFlags stage_flags, uint32_t offset,
+                          uint32_t size, const void* values) {
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(WriteCommand(
+        Command::kVkPushConstants, sizeof(ArgsVkPushConstants) + size));
+    auto& args = *reinterpret_cast<ArgsVkPushConstants*>(args_ptr);
+    args.layout = layout;
+    args.stage_flags = stage_flags;
+    args.offset = offset;
+    args.size = size;
+    Xps360DcbCopy(args_ptr + sizeof(ArgsVkPushConstants), values, size);
+  }
+
+  void CmdVkSetBlendConstants(const float* blend_constants) {
+    auto& args = *reinterpret_cast<ArgsVkSetBlendConstants*>(WriteCommand(
+        Command::kVkSetBlendConstants, sizeof(ArgsVkSetBlendConstants)));
+    std::memcpy(args.blend_constants, blend_constants, sizeof(float) * 4);
+  }
+
+  void CmdVkSetDepthBias(float depth_bias_constant_factor,
+                         float depth_bias_clamp,
+                         float depth_bias_slope_factor) {
+    auto& args = *reinterpret_cast<ArgsVkSetDepthBias*>(
+        WriteCommand(Command::kVkSetDepthBias, sizeof(ArgsVkSetDepthBias)));
+    args.depth_bias_constant_factor = depth_bias_constant_factor;
+    args.depth_bias_clamp = depth_bias_clamp;
+    args.depth_bias_slope_factor = depth_bias_slope_factor;
+  }
+
+  // VK_EXT_depth_bias_control.
+  void CmdVkSetDepthBias2EXT(
+      float depth_bias_constant_factor, float depth_bias_clamp,
+      float depth_bias_slope_factor,
+      VkDepthBiasRepresentationEXT depth_bias_representation,
+      bool depth_bias_exact) {
+    auto& args = *reinterpret_cast<ArgsVkSetDepthBias2EXT*>(WriteCommand(
+        Command::kVkSetDepthBias2EXT, sizeof(ArgsVkSetDepthBias2EXT)));
+    args.depth_bias_constant_factor = depth_bias_constant_factor;
+    args.depth_bias_clamp = depth_bias_clamp;
+    args.depth_bias_slope_factor = depth_bias_slope_factor;
+    args.depth_bias_representation = depth_bias_representation;
+    args.depth_bias_exact = depth_bias_exact ? VK_TRUE : VK_FALSE;
+  }
+
+  void CmdVkSetScissor(uint32_t first_scissor, uint32_t scissor_count,
+                       const VkRect2D* scissors) {
+    constexpr size_t header_size =
+        xe::align(sizeof(ArgsVkSetScissor), alignof(VkRect2D));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkSetScissor,
+                     header_size + sizeof(VkRect2D) * scissor_count));
+    auto& args = *reinterpret_cast<ArgsVkSetScissor*>(args_ptr);
+    args.first_scissor = first_scissor;
+    args.scissor_count = scissor_count;
+    Xps360DcbCopy(args_ptr + header_size, scissors,
+                  sizeof(VkRect2D) * scissor_count);
+  }
+
+  void CmdVkSetStencilCompareMask(VkStencilFaceFlags face_mask,
+                                  uint32_t compare_mask) {
+    auto& args = *reinterpret_cast<ArgsSetStencilMaskReference*>(
+        WriteCommand(Command::kVkSetStencilCompareMask,
+                     sizeof(ArgsSetStencilMaskReference)));
+    args.face_mask = face_mask;
+    args.mask_reference = compare_mask;
+  }
+
+  void CmdVkSetStencilReference(VkStencilFaceFlags face_mask,
+                                uint32_t reference) {
+    auto& args = *reinterpret_cast<ArgsSetStencilMaskReference*>(WriteCommand(
+        Command::kVkSetStencilReference, sizeof(ArgsSetStencilMaskReference)));
+    args.face_mask = face_mask;
+    args.mask_reference = reference;
+  }
+
+  void CmdVkSetStencilWriteMask(VkStencilFaceFlags face_mask,
+                                uint32_t write_mask) {
+    auto& args = *reinterpret_cast<ArgsSetStencilMaskReference*>(WriteCommand(
+        Command::kVkSetStencilWriteMask, sizeof(ArgsSetStencilMaskReference)));
+    args.face_mask = face_mask;
+    args.mask_reference = write_mask;
+  }
+
+  void CmdVkSetViewport(uint32_t first_viewport, uint32_t viewport_count,
+                        const VkViewport* viewports) {
+    constexpr size_t header_size =
+        xe::align(sizeof(ArgsVkSetViewport), alignof(VkViewport));
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkSetViewport,
+                     header_size + sizeof(VkViewport) * viewport_count));
+    auto& args = *reinterpret_cast<ArgsVkSetViewport*>(args_ptr);
+    args.first_viewport = first_viewport;
+    args.viewport_count = viewport_count;
+    Xps360DcbCopy(args_ptr + header_size, viewports,
+                  sizeof(VkViewport) * viewport_count);
+  }
+
+  // Debug marker support for RenderDoc/debug tools annotation.
+  void CmdVkBeginDebugUtilsLabelEXT(const char* label_name) {
+    size_t label_len = std::strlen(label_name);
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkBeginDebugUtilsLabelEXT,
+                     sizeof(ArgsVkDebugUtilsLabel) + label_len + 1));
+    auto& args = *reinterpret_cast<ArgsVkDebugUtilsLabel*>(args_ptr);
+    args.label_length = static_cast<uint32_t>(label_len);
+    std::memcpy(args_ptr + sizeof(ArgsVkDebugUtilsLabel), label_name,
+                label_len + 1);
+  }
+
+  void CmdVkEndDebugUtilsLabelEXT() {
+    WriteCommand(Command::kVkEndDebugUtilsLabelEXT, 0);
+  }
+
+  void CmdVkInsertDebugUtilsLabelEXT(const char* label_name) {
+    size_t label_len = std::strlen(label_name);
+    uint8_t* args_ptr = reinterpret_cast<uint8_t*>(
+        WriteCommand(Command::kVkInsertDebugUtilsLabelEXT,
+                     sizeof(ArgsVkDebugUtilsLabel) + label_len + 1));
+    auto& args = *reinterpret_cast<ArgsVkDebugUtilsLabel*>(args_ptr);
+    args.label_length = static_cast<uint32_t>(label_len);
+    std::memcpy(args_ptr + sizeof(ArgsVkDebugUtilsLabel), label_name,
+                label_len + 1);
+  }
+
+ private:
+  enum class Command {
+    kVkBeginRenderPass,
+    kVkBindDescriptorSets,
+    kVkBindIndexBuffer,
+    kVkBindPipeline,
+    kVkBindVertexBuffers,
+    kVkBeginQuery,
+    kVkEndQuery,
+    kVkCopyQueryPoolResults,
+    kVkResetQueryPool,
+    kVkBeginConditionalRenderingEXT,
+    kVkEndConditionalRenderingEXT,
+    kVkClearAttachments,
+    kVkClearColorImage,
+    kVkCopyBuffer,
+    kVkCopyBufferToImage,
+    kVkFillBuffer,
+    kVkBlitImage,
+    kVkCopyImage,
+    kVkDispatch,
+    kVkDraw,
+    kVkDrawIndexed,
+    kVkEndRenderPass,
+    kVkBeginRendering,
+    kVkEndRendering,
+    kVkPipelineBarrier,
+    kVkPushConstants,
+    kVkSetBlendConstants,
+    kVkSetDepthBias,
+    kVkSetDepthBias2EXT,
+    kVkSetScissor,
+    kVkSetStencilCompareMask,
+    kVkSetStencilReference,
+    kVkSetStencilWriteMask,
+    kVkSetViewport,
+    kVkBeginDebugUtilsLabelEXT,
+    kVkEndDebugUtilsLabelEXT,
+    kVkInsertDebugUtilsLabelEXT,
+    kXps360Uber,  // XPS360 5u command
+    kXps360BindPipelineLate,  // XPS360 7s command
+    kXps360Ss,  // XPS360 ss d-command
+    kXps360Ds2,  // XPS360 ds2 command
+    kXps360H4,  // XPS360 h4 command
+  };
+
+  struct CommandHeader {
+    Command command;
+    uint32_t arguments_size_elements;
+  };
+  static constexpr size_t kCommandHeaderSizeElements =
+      (sizeof(CommandHeader) + sizeof(uintmax_t) - 1) / sizeof(uintmax_t);
+
+  struct ArgsVkBeginRenderPass {
+    VkRenderPass render_pass;
+    VkFramebuffer framebuffer;
+    VkRect2D render_area;
+    uint32_t clear_value_count;
+    VkSubpassContents contents;
+    VkSampleCountFlagBits sample_locations_per_pixel;
+    VkExtent2D sample_location_grid_size;
+    uint32_t sample_locations_count;
+    bool has_depth_attachment;
+    // Followed by aligned optional VkClearValue[], VkSampleLocationEXT[].
+    static_assert(alignof(VkClearValue) <= alignof(uintmax_t));
+    static_assert(alignof(VkSampleLocationEXT) <= alignof(uintmax_t));
+  };
+
+  // For VK_KHR_dynamic_rendering / Vulkan 1.3.
+  struct ArgsVkBeginRendering {
+    VkRenderingFlags flags;
+    VkRect2D render_area;
+    uint32_t layer_count;
+    uint32_t view_mask;
+    uint32_t color_attachment_count;
+    bool has_depth_attachment;
+    bool has_stencil_attachment;
+    // Followed by:
+    // - VkRenderingAttachmentInfo[color_attachment_count] for color attachments
+    // - VkRenderingAttachmentInfo for depth (if has_depth_attachment)
+    // - VkRenderingAttachmentInfo for stencil (if has_stencil_attachment)
+    static_assert(alignof(VkRenderingAttachmentInfo) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkBindDescriptorSets {
+    VkPipelineBindPoint pipeline_bind_point;
+    VkPipelineLayout layout;
+    uint32_t first_set;
+    uint32_t descriptor_set_count;
+    uint32_t dynamic_offset_count;
+    // Followed by aligned VkDescriptorSet[], optional uint32_t[].
+    static_assert(alignof(VkDescriptorSet) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkBindIndexBuffer {
+    VkBuffer buffer;
+    VkDeviceSize offset;
+    VkIndexType index_type;
+  };
+
+  struct ArgsVkBindPipeline {
+    VkPipelineBindPoint pipeline_bind_point;
+    VkPipeline pipeline;
+  };
+
+  struct ArgsXps360BindPipelineLate {  // XPS360 7s args
+    // const std::atomic<VkPipeline>* (VulkanPipelineCache::Pipeline).
+    const void* pipeline_atomic;
+  };
+
+  struct ArgsXps360Ds2 {  // XPS360 ds2 args
+    const void* out;  // const xps360_ds2::Out*
+  };
+
+  struct ArgsXps360H4 {  // XPS360 h4 args
+    uint64_t a;
+    uint64_t b;
+    uint32_t kind;
+    uint32_t count;
+  };
+
+  struct ArgsVkBindVertexBuffers {
+    uint32_t first_binding;
+    uint32_t binding_count;
+    // Followed by aligned VkBuffer[], VkDeviceSize[].
+    static_assert(alignof(VkBuffer) <= alignof(uintmax_t));
+    static_assert(alignof(VkDeviceSize) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkBeginQuery {
+    VkQueryPool query_pool;
+    uint32_t query;
+    VkQueryControlFlags flags;
+  };
+
+  struct ArgsVkEndQuery {
+    VkQueryPool query_pool;
+    uint32_t query;
+  };
+
+  struct ArgsVkCopyQueryPoolResults {
+    VkQueryPool query_pool;
+    uint32_t first_query;
+    uint32_t query_count;
+    VkBuffer dst_buffer;
+    VkDeviceSize dst_offset;
+    VkDeviceSize stride;
+    VkQueryResultFlags flags;
+  };
+
+  struct ArgsVkBeginConditionalRenderingEXT {
+    VkBuffer buffer;
+    VkDeviceSize offset;
+    VkConditionalRenderingFlagsEXT flags;
+  };
+
+  struct ArgsVkResetQueryPool {
+    VkQueryPool query_pool;
+    uint32_t first_query;
+    uint32_t query_count;
+  };
+
+  struct ArgsVkClearAttachments {
+    uint32_t attachment_count;
+    uint32_t rect_count;
+    // Followed by aligned VkClearAttachment[], VkClearRect[].
+    static_assert(alignof(VkClearAttachment) <= alignof(uintmax_t));
+    static_assert(alignof(VkClearRect) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkClearColorImage {
+    VkImage image;
+    VkImageLayout image_layout;
+    VkClearColorValue color;
+    uint32_t range_count;
+    // Followed by aligned VkImageSubresourceRange[].
+    static_assert(alignof(VkImageSubresourceRange) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkCopyBuffer {
+    VkBuffer src_buffer;
+    VkBuffer dst_buffer;
+    uint32_t region_count;
+    // Followed by aligned VkBufferCopy[].
+    static_assert(alignof(VkBufferCopy) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkCopyBufferToImage {
+    VkBuffer src_buffer;
+    VkImage dst_image;
+    VkImageLayout dst_image_layout;
+    uint32_t region_count;
+    // Followed by aligned VkBufferImageCopy[].
+    static_assert(alignof(VkBufferImageCopy) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkFillBuffer {
+    VkBuffer dst_buffer;
+    VkDeviceSize dst_offset;
+    VkDeviceSize size;
+    uint32_t data;
+  };
+
+  struct ArgsVkBlitImage {
+    VkImage src_image;
+    VkImageLayout src_image_layout;
+    VkImage dst_image;
+    VkImageLayout dst_image_layout;
+    uint32_t region_count;
+    VkFilter filter;
+    // Followed by aligned VkImageBlit[].
+    static_assert(alignof(VkImageBlit) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkCopyImage {
+    VkImage src_image;
+    VkImageLayout src_image_layout;
+    VkImage dst_image;
+    VkImageLayout dst_image_layout;
+    uint32_t region_count;
+    // Followed by aligned VkImageCopy[].
+    static_assert(alignof(VkImageCopy) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkDispatch {
+    uint32_t group_count_x;
+    uint32_t group_count_y;
+    uint32_t group_count_z;
+  };
+
+  struct ArgsVkDraw {
+    uint32_t vertex_count;
+    uint32_t instance_count;
+    uint32_t first_vertex;
+    uint32_t first_instance;
+  };
+
+  struct ArgsVkDrawIndexed {
+    uint32_t index_count;
+    uint32_t instance_count;
+    uint32_t first_index;
+    int32_t vertex_offset;
+    uint32_t first_instance;
+  };
+
+  struct ArgsVkPipelineBarrier {
+    VkPipelineStageFlags src_stage_mask;
+    VkPipelineStageFlags dst_stage_mask;
+    VkDependencyFlags dependency_flags;
+    uint32_t memory_barrier_count;
+    uint32_t buffer_memory_barrier_count;
+    uint32_t image_memory_barrier_count;
+    uint32_t sample_locations_info_count;
+    // Followed by aligned optional VkMemoryBarrier[],
+    // optional VkBufferMemoryBarrier[], optional VkImageMemoryBarrier[], then
+    // sample_locations_info_count aligned ArgsSampleLocationsInfo records,
+    // each followed by its VkSampleLocationEXT[].
+    static_assert(alignof(VkMemoryBarrier) <= alignof(uintmax_t));
+    static_assert(alignof(VkBufferMemoryBarrier) <= alignof(uintmax_t));
+    static_assert(alignof(VkImageMemoryBarrier) <= alignof(uintmax_t));
+  };
+
+  struct ArgsSampleLocationsInfo {
+    uint32_t image_memory_barrier_index;
+    VkSampleCountFlagBits samples_per_pixel;
+    VkExtent2D grid_size;
+    uint32_t count;
+  };
+
+  struct ArgsVkPushConstants {
+    VkPipelineLayout layout;
+    VkShaderStageFlags stage_flags;
+    uint32_t offset;
+    uint32_t size;
+    // Followed by `size` bytes of values.
+  };
+
+  struct ArgsVkSetBlendConstants {
+    float blend_constants[4];
+  };
+
+  struct ArgsVkSetDepthBias {
+    float depth_bias_constant_factor;
+    float depth_bias_clamp;
+    float depth_bias_slope_factor;
+  };
+
+  struct ArgsVkSetDepthBias2EXT {
+    float depth_bias_constant_factor;
+    float depth_bias_clamp;
+    float depth_bias_slope_factor;
+    VkDepthBiasRepresentationEXT depth_bias_representation;
+    VkBool32 depth_bias_exact;
+  };
+
+  struct ArgsVkSetScissor {
+    uint32_t first_scissor;
+    uint32_t scissor_count;
+    // Followed by aligned VkRect2D[].
+    static_assert(alignof(VkRect2D) <= alignof(uintmax_t));
+  };
+
+  struct ArgsSetStencilMaskReference {
+    VkStencilFaceFlags face_mask;
+    uint32_t mask_reference;
+  };
+
+  struct ArgsVkSetViewport {
+    uint32_t first_viewport;
+    uint32_t viewport_count;
+    // Followed by aligned VkViewport[].
+    static_assert(alignof(VkViewport) <= alignof(uintmax_t));
+  };
+
+  struct ArgsVkDebugUtilsLabel {
+    uint32_t label_length;
+    // Followed by null-terminated label string.
+  };
+
+  void* WriteCommand(Command command, size_t arguments_size_bytes);
+
+  const VulkanCommandProcessor& command_processor_;
+
+  // uintmax_t to ensure uint64_t and pointer alignment of all structures.
+  // XPS360 4e (dcb stream): no zero fill while ps5_dcb_noinit is on.
+  std::vector<uintmax_t, Xps360DcbAllocator<uintmax_t>> command_stream_;
+  // XPS360 xd1 h-members (ps5_dcb_cursor): length = xps360_used_; the vector
+  // only grows (doubling) and is never cleared, so a command is a compare
+  // and an add, not a resize. Counters fold into xps360_xd at Reset.
+  bool xps360_cursor_ = false;
+  size_t xps360_used_ = 0;
+  uint64_t xps360_xd_commands_ = 0, xps360_xd_words_ = 0, xps360_xd_grows_ = 0;
+  // XPS360 xd2 (ps5_shmem_hoist_uploads): see Xps360Head.
+  std::unique_ptr<DeferredCommandBuffer> xps360_head_;
+  // For rebuilding pNext chains of barriers with sample locations.
+  std::vector<VkImageMemoryBarrier> image_barriers_with_sample_locations_;
+  std::vector<VkSampleLocationsInfoEXT> barrier_sample_locations_;
+};
+
+}  // namespace vulkan
+}  // namespace gpu
+}  // namespace xe
+
+#endif  // XENIA_GPU_VULKAN_DEFERRED_COMMAND_BUFFER_H_

@@ -1,0 +1,187 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2022 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#ifndef XENIA_PATCH_DB_H_
+#define XENIA_PATCH_DB_H_
+
+#include <cstring>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string_view>
+#include <string>  // XPS360 gpatch include
+#include <vector>
+
+#include "xenia/base/platform.h"
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wabsolute-value"
+#endif
+#include "third_party/tomlplusplus/toml.hpp"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+
+namespace xe {
+namespace patcher {
+
+struct PatchDataValue {
+  const size_t alloc_size;
+  std::vector<uint8_t> patch_data;
+
+  template <typename T>
+  PatchDataValue(const size_t size, const T value) : alloc_size(size) {
+    patch_data.resize(alloc_size);
+    std::memcpy(patch_data.data(), &value, alloc_size);
+  };
+
+  PatchDataValue(const std::vector<uint8_t> value) : alloc_size(value.size()) {
+    patch_data.resize(alloc_size);
+    std::memcpy(patch_data.data(), value.data(), alloc_size);
+  };
+
+  PatchDataValue(const std::string value) : alloc_size(value.size()) {
+    patch_data.resize(alloc_size);
+    std::memcpy(patch_data.data(), value.c_str(), alloc_size);
+  };
+
+  PatchDataValue(const std::u16string value) : alloc_size(value.size() * 2) {
+    patch_data.resize(alloc_size);
+    std::memcpy(patch_data.data(), value.c_str(), alloc_size);
+  };
+};
+
+struct PatchDataEntry {
+  const uint32_t address;
+  const PatchDataValue data;
+
+  PatchDataEntry(const uint32_t memory_address, const PatchDataValue patch_data)
+      : address(memory_address), data(patch_data) {};
+};
+
+struct PatchInfoEntry {
+  uint32_t id;
+  std::string patch_name;
+  std::string patch_desc;
+  std::string patch_author;
+  std::vector<PatchDataEntry> patch_data;
+  bool is_enabled;
+};
+
+struct PatchFileEntry {
+  uint32_t title_id;
+  std::string title_name;
+  std::string filename;
+  std::vector<uint64_t> hashes;
+  std::vector<PatchInfoEntry> patch_info;
+};
+
+enum class PatchDataType {
+  kBE8,
+  kBE16,
+  kBE32,
+  kBE64,
+  kF32,
+  kF64,
+  kString,
+  kU16String,
+  kByteArray
+};
+
+struct PatchData {
+  uint8_t size;
+  PatchDataType type;
+
+  PatchData(uint8_t size_, PatchDataType type_) : size(size_), type(type_) {};
+};
+
+class PatchDB {
+ public:
+  explicit PatchDB(std::filesystem::path patches_dir);
+  ~PatchDB();
+
+  PatchFileEntry ReadPatchFromString(const std::string& filename,
+                                     std::string_view toml_content) const;
+
+  std::vector<PatchFileEntry> GetTitlePatches(
+      const uint32_t title_id, const std::optional<uint64_t> hash);
+
+ private:
+  void ReadHashes(PatchFileEntry& patch_entry,
+                  const toml::node* patch_toml_fields) const;
+  void ReadPatchHeader(PatchInfoEntry& patch_info,
+                       const toml::table* patch_fields) const;
+  bool ReadPatchData(std::vector<PatchDataEntry>& patch_data,
+                     const std::pair<std::string, PatchData> data_type,
+                     const toml::table* patch_fields) const;
+
+  const std::map<std::string, PatchData> patch_data_types_size_ = {
+      {"string", PatchData(0, PatchDataType::kString)},
+      {"u16string", PatchData(0, PatchDataType::kU16String)},
+      {"array", PatchData(0, PatchDataType::kByteArray)},
+      {"f64", PatchData(sizeof(uint64_t), PatchDataType::kF64)},
+      {"f32", PatchData(sizeof(uint32_t), PatchDataType::kF32)},
+      {"be64", PatchData(sizeof(uint64_t), PatchDataType::kBE64)},
+      {"be32", PatchData(sizeof(uint32_t), PatchDataType::kBE32)},
+      {"be16", PatchData(sizeof(uint16_t), PatchDataType::kBE16)},
+      {"be8", PatchData(sizeof(uint8_t), PatchDataType::kBE8)}};
+
+  std::filesystem::path patches_dir_;
+};
+
+// One .patch.toml, from the embedded bundle or from the patches directory.
+struct PatchSourceFile {
+  std::string filename;
+  std::string toml_content;
+  PatchFileEntry entry;
+};
+
+// The patch files of |title_id|: the bundled ones, each merged with its saved
+// copy in |patches_dir| (a file of the same name), then the other files there.
+std::vector<PatchSourceFile> EnumeratePatchesForTitle(
+    const std::filesystem::path& patches_dir, uint32_t title_id);
+
+// Merges two versions of one patch file, pairing patches by name. A pair keeps
+// |base|'s patch, with |extra|'s is_enabled when |keep_extra_enabled|.
+// |extra|'s unpaired patches are added after |base|'s. Nothing comes back when
+// either file doesn't parse into one block per patch.
+std::optional<std::string> MergePatchFiles(std::string_view base,
+                                           std::string_view extra,
+                                           bool keep_extra_enabled);
+
+// Filename with the "<title id> - " prefix and ".patch.toml" suffix trimmed.
+std::string PatchDisplayName(const PatchSourceFile& file);
+
+#if XE_PLATFORM_PS5  // XPS360 gpatch api
+// A game's choices for the bundled community patches (Game Options >
+// Patches), in its own toml: ps5_game_patches = "+Name|-Name" (+ on, - off;
+// a name not listed keeps its default: off, or a built-in fix / Edge's own /
+// the user's own patch file).
+struct Xps360PatchChoice {
+  std::string name;
+  bool on = false;
+};
+std::vector<Xps360PatchChoice> Xps360ParsePatchChoices(std::string_view text);
+std::string Xps360FormatPatchChoices(
+    const std::vector<Xps360PatchChoice>& list);
+// One of Edge's own bundled patches (assets/patches) that is on as shipped.
+bool Xps360EdgeDefaultOn(const std::string& filename, const std::string& name);
+// XPS360 fable: a patch whose description says it needs a bigger EDRAM than
+// the Xbox 360's ("Requires extended edram_tile_count"); never applied here.
+bool Xps360PatchNeedsBigEdram(std::string_view desc);
+// XPS360 res: a patch that changes the render / back-buffer resolution (or
+// needs extended EDRAM); never applied, Game Options shows "Not supported".
+bool Xps360PatchChangesResolution(std::string_view name, std::string_view desc);
+#endif
+
+}  // namespace patcher
+}  // namespace xe
+
+#endif  // XENIA_PATCH_LOADER_H_

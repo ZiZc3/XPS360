@@ -1,0 +1,370 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2013 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#include <atomic>
+
+#include "xenia/base/logging.h"
+
+#include "xenia/cpu/ppc/ppc_translator.h"
+#if XE_PLATFORM_PS5
+// XPS360 way 3 (app_ps5/way3_ps5.cc): set only on a capturing thread.
+thread_local bool (*xps360_hir_tap)(xe::cpu::GuestFunction*,
+                                    xe::cpu::hir::HIRBuilder*) = nullptr;
+#endif
+
+#include "xenia/base/assert.h"
+#include "xenia/base/byte_order.h"
+#include "xenia/base/cvar.h"
+#include "xenia/base/filesystem.h"
+#include "xenia/base/memory.h"
+#include "xenia/base/profiling.h"
+#include "xenia/base/reset_scope.h"
+#include "xenia/base/string.h"
+#include "xenia/cpu/compiler/compiler_passes.h"
+#include "xenia/cpu/cpu_flags.h"
+#include "xenia/cpu/ppc/ppc_frontend.h"
+#include "xenia/cpu/ppc/ppc_hir_builder.h"
+#include "xenia/cpu/ppc/ppc_opcode_info.h"
+#include "xenia/cpu/ppc/ppc_scanner.h"
+#include "xenia/cpu/processor.h"
+#include "xenia/cpu/xex_module.h"
+#if XE_PLATFORM_PS5
+#include "xenia/cpu/ppc/xps360_poll_park.inc"  // XPS360 xd4 t-include
+#endif
+
+DEFINE_bool(dump_translated_hir_functions, false, "dumps translated hir",
+            "CPU");
+
+DEFINE_bool(disable_context_promotion, false,
+            "Disables Context Promotion optimizations, this may be needed for "
+            "some sports games, but will reduce performance.",
+            "CPU");
+
+DECLARE_bool(debug);
+DECLARE_bool(store_all_context_values);
+
+namespace xe {
+namespace cpu {
+namespace ppc {
+
+using xe::cpu::backend::Backend;
+using xe::cpu::compiler::Compiler;
+namespace passes = xe::cpu::compiler::passes;
+
+PPCTranslator::PPCTranslator(PPCFrontend* frontend) : frontend_(frontend) {
+  Backend* backend = frontend->processor()->backend();
+
+  scanner_.reset(new PPCScanner(frontend));
+  builder_.reset(new PPCHIRBuilder(frontend));
+  compiler_.reset(new Compiler(frontend->processor()));
+  assembler_ = backend->CreateAssembler();
+  assembler_->Initialize();
+
+  bool validate = cvars::validate_hir;
+
+  // Merge blocks early. This will let us use more context in other passes.
+  // The CFG is required for simplification and dirtied by it.
+  compiler_->AddPass(std::make_unique<passes::ControlFlowAnalysisPass>());
+  compiler_->AddPass(std::make_unique<passes::ControlFlowSimplificationPass>());
+
+  // Preemption safepoints for the guest scheduler. No-op when it is off.
+  compiler_->AddPass(std::make_unique<passes::PreemptCheckInjectionPass>());
+
+  // Passes are executed in the order they are added. Multiple of the same
+  // pass type may be used.
+
+  // Disable context promotion for debug, otherwise register changes won't apply
+  // correctly
+  {
+    // The pass list is fixed when a translator is built from the pool, so
+    // report what this one actually got.
+    static std::atomic<bool> reported{false};
+    bool expected = false;
+    if (reported.compare_exchange_strong(expected, true)) {
+      XELOGI(
+          "PPCTranslator: context promotion {} (disable_context_promotion={}, "
+          "debug={}, store_all_context_values={})",
+          (!cvars::disable_context_promotion && !cvars::debug) ? "ENABLED"
+                                                               : "DISABLED",
+          cvars::disable_context_promotion, cvars::debug,
+          cvars::store_all_context_values);
+    }
+  }
+  if (!cvars::disable_context_promotion && !cvars::debug) {
+    if (validate) {
+      compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+    }
+
+    compiler_->AddPass(std::make_unique<passes::ContextPromotionPass>());
+
+    if (validate) {
+      compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+    }
+  }
+  // Grouped simplification + constant propagation.
+  // Loops until no changes are made.
+  auto sap = std::make_unique<passes::ConditionalGroupPass>();
+  sap->AddPass(std::make_unique<passes::SimplificationPass>());
+  if (validate) {
+    sap->AddPass(std::make_unique<passes::ValidationPass>());
+  }
+  sap->AddPass(std::make_unique<passes::ConstantPropagationPass>());
+  if (validate) {
+    sap->AddPass(std::make_unique<passes::ValidationPass>());
+  }
+  compiler_->AddPass(std::move(sap));
+
+  if (backend->machine_info()->supports_extended_load_store) {
+    // Backend supports the advanced LOAD/STORE instructions.
+    // These will save us a lot of HIR opcodes.
+    compiler_->AddPass(
+        std::make_unique<passes::MemorySequenceCombinationPass>());
+    if (validate) {
+      compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+    }
+  }
+  compiler_->AddPass(std::make_unique<passes::SimplificationPass>());
+  if (validate) {
+    compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+  }
+  // compiler_->AddPass(std::make_unique<passes::DeadStoreEliminationPass>());
+  // if (validate)
+  // compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+  // After context promotion, which turned same-block CR loads into SSA uses,
+  // so only reads that cross blocks keep a CR store live.
+  compiler_->AddPass(std::make_unique<passes::DeadCRStoreEliminationPass>());
+  compiler_->AddPass(std::make_unique<passes::DeadCodeEliminationPass>());
+  if (validate) {
+    compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+  }
+
+  //// Removes all unneeded variables. Try not to add new ones after this.
+  // compiler_->AddPass(new passes::ValueReductionPass());
+  // if (validate) compiler_->AddPass(new passes::ValidationPass());
+
+  // Register allocation for the target backend.
+  // Will modify the HIR to add loads/stores.
+  // This should be the last pass before finalization, as after this all
+  // registers are assigned and ready to be emitted.
+  compiler_->AddPass(std::make_unique<passes::RegisterAllocationPass>(
+      backend->machine_info()));
+  if (validate) {
+    compiler_->AddPass(std::make_unique<passes::ValidationPass>());
+  }
+
+  // Must come last. The HIR is not really HIR after this.
+  compiler_->AddPass(std::make_unique<passes::FinalizationPass>());
+}
+
+PPCTranslator::~PPCTranslator() = default;
+
+class HirBuilderScope {
+  PPCHIRBuilder* builder_;
+
+ public:
+  HirBuilderScope(PPCHIRBuilder* builder) : builder_(builder) {
+    builder_->MakeCurrent();
+  }
+
+  ~HirBuilderScope() {
+    if (builder_) {
+      builder_->RemoveCurrent();
+    }
+  }
+};
+void PPCTranslator::DumpHIR(GuestFunction* function, PPCHIRBuilder* builder) {
+  if (!cvars::dump_translated_hir_functions) {
+    return;
+  }
+  StringBuffer buffer{};
+  builder_->Dump(&buffer);
+
+  XexModule* mod = dynamic_cast<XexModule*>(function->module());
+
+  std::string folder_name = "hirdump";
+  if (mod) {
+    xex2_opt_execution_info* opt_exec_info = nullptr;
+    if (mod->GetOptHeader(XEX_HEADER_EXECUTION_INFO, &opt_exec_info)) {
+      folder_name = "hirdump_title_" + std::to_string(opt_exec_info->title_id);
+    }
+  }
+
+  // Try the working directory first; if it isn't writable (e.g. launched from
+  // a macOS .app bundle, where CWD is "/"), fall back to the system temp dir.
+  std::filesystem::path folder_path = folder_name;
+  if (xe::filesystem::CreateFolder(folder_path)) {
+    std::error_code ec;
+    auto tmp = std::filesystem::temp_directory_path(ec);
+    if (ec) {
+      return;
+    }
+    folder_path = tmp / folder_name;
+    if (xe::filesystem::CreateFolder(folder_path)) {
+      return;
+    }
+  }
+
+  char tmpbuf[64];
+  std::snprintf(tmpbuf, sizeof(tmpbuf), "%X", function->address());
+  folder_path /= tmpbuf;
+
+  FILE* f = xe::filesystem::OpenFile(folder_path, "w");
+  if (f) {
+    fputs(buffer.buffer(), f);
+    fclose(f);
+  }
+}
+bool PPCTranslator::Translate(GuestFunction* function,
+                              uint32_t debug_info_flags) {
+  SCOPE_profile_cpu_f("cpu");
+  HirBuilderScope hir_build_scope{builder_.get()};
+  // Reset() all caching when we leave.
+  xe::make_reset_scope(builder_);
+  xe::make_reset_scope(compiler_);
+  xe::make_reset_scope(assembler_);
+  xe::make_reset_scope(&string_buffer_);
+
+  // NOTE: we only want to do this when required, as it's expensive to build.
+  if (cvars::disassemble_functions) {
+    debug_info_flags |= DebugInfoFlags::kDebugInfoAllDisasm;
+  }
+  // Sourced from the processor's latched value, not the cvar. Every thread is
+  // handed an arena at creation on the strength of that latch, so coverage
+  // must not appear here through any other route.
+  if (frontend_->processor()->trace_counts_enabled()) {
+    debug_info_flags |= DebugInfoFlags::kDebugInfoTraceFunctionCoverage;
+  } else {
+    debug_info_flags &= ~DebugInfoFlags::kDebugInfoTraceFunctionCoverage;
+  }
+  std::unique_ptr<FunctionDebugInfo> debug_info;
+  if (debug_info_flags) {
+    debug_info.reset(new FunctionDebugInfo());
+  }
+
+  // Scan the function to find its extents and gather debug data.
+  if (!scanner_->Scan(function, debug_info.get())) {
+    return false;
+  }
+
+  // Reserve this function's slice of the per-thread coverage arenas. The
+  // arena is finite, so a title large enough to exhaust it just stops being
+  // counted from that point on.
+  if (debug_info_flags & DebugInfoFlags::kDebugInfoTraceFunctionCoverage) {
+    // Must match what the emitter uses to index the slice.
+    uint32_t instruction_count =
+        function->has_end_address()
+            ? (function->end_address() - function->address()) / 4 + 1
+            : 0;
+    function->set_coverage_offset(
+        instruction_count ? frontend_->processor()->AllocateTraceCountsOffset(
+                                function->address(), instruction_count)
+                          : GuestFunction::kInvalidCoverageOffset);
+    if (function->coverage_offset() == GuestFunction::kInvalidCoverageOffset) {
+      debug_info_flags &= ~DebugInfoFlags::kDebugInfoTraceFunctionCoverage;
+    }
+  }
+
+  // Stash source.
+  if (debug_info_flags & DebugInfoFlags::kDebugInfoDisasmSource) {
+    DumpSource(function, &string_buffer_);
+    debug_info->set_source_disasm(xe_strdup(string_buffer_.buffer()));
+    string_buffer_.Reset();
+  }
+
+  // Emit function.
+  uint32_t emit_flags = 0;
+  // Instruction tracing (ITrace) logs the per-instruction disassembly that is
+  // emitted as HIR comments, so force comment emission when the backend was
+  // built with instruction tracing available, even without other debug info.
+  if (debug_info ||
+      frontend_->processor()->backend()->trace_instr_available()) {
+    emit_flags |= PPCHIRBuilder::EMIT_DEBUG_COMMENTS;
+  }
+  if (!builder_->Emit(function, emit_flags)) {
+    return false;
+  }
+
+  // Stash raw HIR.
+  if (debug_info_flags & DebugInfoFlags::kDebugInfoDisasmRawHir) {
+    builder_->Dump(&string_buffer_);
+    debug_info->set_raw_hir_disasm(xe_strdup(string_buffer_.buffer()));
+    string_buffer_.Reset();
+  }
+
+  // Compile/optimize/etc.
+  if (!compiler_->Compile(builder_.get())) {
+    return false;
+  }
+
+  // Stash optimized HIR.
+  if (debug_info_flags & DebugInfoFlags::kDebugInfoDisasmHir) {
+    builder_->Dump(&string_buffer_);
+    debug_info->set_hir_disasm(xe_strdup(string_buffer_.buffer()));
+    string_buffer_.Reset();
+  }
+
+  DumpHIR(function, builder_.get());
+
+#if XE_PLATFORM_PS5
+  // XPS360 xd4 t-park: poll loops get the park call (ps5_poll_park), for
+  // the JIT and way 3 alike.
+  xe::cpu::xps360_park::Instrument(function, builder_.get(),
+                                   xps360_hir_tap != nullptr);
+  // XPS360 way 3: the captured HIR goes to LLVM, not the x64 emitter.
+  if (xps360_hir_tap) {
+    return xps360_hir_tap(function, builder_.get());
+  }
+#endif
+  // Assemble to backend machine code.
+  if (!assembler_->Assemble(function, builder_.get(), debug_info_flags,
+                            std::move(debug_info))) {
+    return false;
+  }
+
+  return true;
+}
+void PPCTranslator::Reset() { builder_->ResetPools(); }
+void PPCTranslator::DumpSource(GuestFunction* function,
+                               StringBuffer* string_buffer) {
+  Module* module = function->module();
+
+  string_buffer->AppendFormat(
+      "{} fn {:08X}-{:08X} {}\n", module->name().c_str(), function->address(),
+      function->end_address(), function->name().c_str());
+
+  auto blocks = scanner_->FindBlocks(function);
+
+  uint32_t start_address = function->address();
+  uint32_t end_address = function->end_address();
+  auto block_it = blocks.begin();
+  for (uint32_t address = start_address, offset = 0; address <= end_address;
+       address += 4, offset++) {
+    uint32_t code = xe::load_and_swap<uint32_t>(module->TranslateCode(address));
+
+    // Check labels.
+    if (block_it != blocks.end() && block_it->start_address == address) {
+      string_buffer->AppendHexUInt32(address);
+      string_buffer->Append("          loc_");
+      string_buffer->AppendHexUInt32(address);
+      string_buffer->Append(":\n");
+      ++block_it;
+    }
+
+    string_buffer->AppendHexUInt32(address);
+    string_buffer->Append(' ');
+    string_buffer->AppendHexUInt32(code);
+    string_buffer->Append("   ");
+    DisasmPPC(address, code, string_buffer);
+    string_buffer->Append('\n');
+  }
+}
+
+}  // namespace ppc
+}  // namespace cpu
+}  // namespace xe

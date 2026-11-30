@@ -1,0 +1,2100 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2022 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#include "xenia/gpu/command_processor.h"
+#include "xenia/base/xps360_stats.h"  // XPS360
+#include "xenia/base/xps360_p1.h"  // XPS360 4b (include)
+#if XE_PLATFORM_PS5
+#include "xenia/base/xps360_vclock.h"  // XPS360 4a (include)
+#include "xenia/base/xps360_gameclock.h"  // XPS360 dt-i include
+#include "xenia/gpu/xps360_gpt_meter.h"  // XPS360 gpt include
+#include "xenia/gpu/xps360_fsx.h"  // XPS360 fsx include
+#include "xenia/gpu/xps360_ds3.h"  // XPS360 ds3 include
+#include "xenia/gpu/xps360_rpl.h"  // XPS360 rpl include
+#include "xenia/gpu/xps360_rp3.h"  // XPS360 rp3 include (cp)
+#endif
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+
+#include "third_party/fmt/include/fmt/format.h"
+#include "third_party/stb/stb_image_write.h"
+#include "xenia/base/byte_stream.h"
+#include "xenia/base/clock.h"
+#include "xenia/base/cvar.h"
+#include "xenia/base/logging.h"
+#include "xenia/base/profiling.h"
+#include "xenia/base/threading.h"
+#include "xenia/config.h"
+#include "xenia/gpu/gpu_flags.h"
+#include "xenia/gpu/graphics_system.h"
+#include "xenia/gpu/packet_disassembler.h"
+#include "xenia/gpu/sampler_info.h"
+#include "xenia/gpu/texture_info.h"
+#include "xenia/gpu/xenos_zpd_report.h"
+#include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/user_module.h"
+#include "xenia/ui/presenter.h"
+
+#if !defined(NDEBUG)
+
+#define XE_ENABLE_GPU_REG_WRITE_LOGGING 1
+#endif
+DEFINE_bool(
+    log_guest_driven_gpu_register_written_values, false,
+    "Only does anything in debug builds, if set will log every write to a gpu "
+    "register done by a guest. Does not log writes that are done by the CP on "
+    "its own, just ones the guest makes or instructs it to make.",
+    "Logging");
+
+DEFINE_bool(disassemble_pm4, false,
+            "Only does anything in debug builds, if set will disassemble and "
+            "log all PM4 packets sent to the CP.",
+            "Logging");
+
+DEFINE_bool(
+    log_ringbuffer_kickoff_initiator_bts, false,
+    "Only does anything in debug builds, if set will log the pseudo-stacktrace "
+    "of the guest thread that wrote the new read position.",
+    "Logging");
+
+DEFINE_bool(clear_memory_page_state, false,
+            "Refresh state of memory pages to enable gpu written data. "
+            "Uses mostly lock-free double-buffering for minimal overhead. "
+            "(Enable if rendering breaks, at a minor performance cost)",
+            "GPU");
+UPDATE_from_bool(clear_memory_page_state, 2026, 8, 1, 12, true);
+#if XE_PLATFORM_PS5
+// XPS360 7u (cvars)
+DEFINE_bool(ps5_zc_fence_hold, true,
+            "XPS360 7u: under zero-copy a guest fence is held until the GPU "
+            "has finished the draws before it (they read guest RAM when they "
+            "run). Off: written when parsed, as before.",
+            "XPS360");
+DEFINE_uint32(ps5_zc_fence_kick_us, 100,
+              "XPS360 7u: a fence held for zero-copy reads ends the open "
+              "submission once it has been held this long while the command "
+              "processor idles or waits.",
+              "XPS360");
+#endif
+
+#if XE_PLATFORM_PS5
+#include "xenia/gpu/xps360_fsx_cvars.inc"  // XPS360 fsx cvars
+#include "xenia/gpu/xps360_ds3_cvars.inc"  // XPS360 ds3 cvars
+#include "xenia/gpu/xps360_dp_cvars.inc"  // XPS360 dp cvars
+#include "xenia/gpu/xps360_rpl_cvars.inc"  // XPS360 rpl cvars
+#endif
+
+DEFINE_string(
+    occlusion_query, "fast",
+    "Controls hardware occlusion query behavior for EVENT_WRITE_ZPD.\n"
+    "Used for effects like lens flares, object culling, and auto-exposure.\n"
+    "Titles that use QueryBatch are not currently supported and fall back to\n"
+    "fake mode, regardless of this setting.\n"
+    " fake: Write a fake result without asking the GPU. Safe for most games,\n"
+    "       though some effects may look slightly wrong.\n"
+    " fast: Ask the GPU but don't wait for the answer. Writes a cached\n"
+    "       result immediately and updates it when the GPU catches up.\n"
+    "       Cached results bias toward visible when guessing. (default)\n"
+    " fast-alt: Variant of fast mode that keeps cached zero results for\n"
+    "           unresolved reports. May improve effects relying on precise\n"
+    "           visibility, but may be less stable for occlusion culling.\n"
+    " strict: Ask the GPU and wait for the real result before continuing.\n"
+    "         Most accurate, but may be somewhat less performant.",
+    "GPU");
+
+DEFINE_bool(
+    occlusion_query_full_counters, false,
+    "Controls in-shader emulation of the ZFail, StencilFail and Total ZPD "
+    "counters to supplement both native and counter-based ZPass testing.\n"
+    "Most titles only use the ZPass counter, so this is off by default since "
+    "it's typically slow and rife with readback sync.\n"
+    "RTV/FBO approximates Total and ZFail, whereas ROV/FSI uses depth/stencil "
+    "tests in-shader to count everything like Xenos does.",
+    "GPU");
+
+DEFINE_bool(
+    occlusion_query_viz, false,
+    "Enables VIZ_QUERY (VIZ) visibility tests for draws with a VIZ token. "
+    "VIZ is the 360's version of conditional rendering / predication queries.\n"
+    "Titles mostly use it to combat overdraw, but it can also be used for "
+    "post-process effects like lens flares. When enabled, coarse occlusion "
+    "queries feed predicates which, when available, can skip draws that "
+    "aren't visible.\n"
+    "Since VIZ is primarily a GPU mechanism, most readback sync is avoided. "
+    "With that said, VIZ and standard occlusion queries can both cause a "
+    "noticeable penalty with ROV and FSI, especially when combined.",
+    "GPU");
+
+DEFINE_bool(ps5_zero_copy_read_watch, false,  // XPS360 6q watch cvar
+            "XPS360 6q: under zero-copy, arm Edge's resolve read watch (the "
+            "first CPU access of a resolved page waits for the resolve's GPU "
+            "work; sizes up to ps5_readback_max_kb, 0 = all). For games whose "
+            "CPU reads render-to-texture output (PES 2009 kits).",
+            "GPU");
+DEFINE_bool(
+    readback_resolve, true,
+    "Copy render-to-texture output back into guest RAM when the CPU accesses "
+    "it. The output stays on the GPU, where GPU-side consumers read it, and "
+    "the CPU access that needs it waits for it to be copied. Off leaves guest "
+    "RAM without it, which breaks games that read it back.",
+    "GPU");
+
+DEFINE_bool(
+    memexport_enable, true,
+    "Make memory export output visible to the CPU. Needed by games that read "
+    "exported data on the CPU. Disabling it keeps the output in device-local "
+    "memory, which is faster for the draws that consume it on the GPU. The "
+    "output reaches guest RAM in place where the host buffer is available "
+    "(see enable_host_buffer), and through a staging copy otherwise.",
+    "GPU");
+
+DEFINE_bool(
+    memexport_await_pixel_exports, false,  // XPS360 6h no await
+    "Wait for memory export from pixel shaders to reach guest RAM at a fence, "
+    "an interrupt or a coherency request for its range. Games read this "
+    "output on the CPU right after. When off, D3D12 and Vulkan hold the fence "
+    "or interrupt back until the output lands instead, if it reaches guest "
+    "RAM in place (see enable_host_buffer). Needs memexport_enable.",
+    "GPU");
+
+DEFINE_bool(
+    memexport_await_vertex_exports, false,
+    "Same as memexport_await_pixel_exports, for vertex shaders. Their output "
+    "usually only feeds later draws. Games following each export with a fence "
+    "or coherency request would stall after every one. Needs "
+    "memexport_enable.",
+    "GPU");
+
+DEFINE_bool(
+    precise_interpolation, true,
+    "Manually interpolate pixel shader inputs with barycentric coordinates to "
+    "exactly match the guest and avoid hardware interpolation precision "
+    "differences. Fixes noise artifacts in games like Perfect Dark and Tenchu "
+    "Z "
+    "that do exact equality comparisons on interpolated values. Requires "
+    "fragment shader barycentric support (VK_KHR_fragment_shader_barycentric "
+    "on "
+    "Vulkan, SV_Barycentrics on Direct3D 12).",
+    "GPU");
+
+namespace xe {
+namespace gpu {
+
+// This should be written completely differently with support for different
+// types.
+void SaveGPUSetting(GPUSetting setting, uint64_t value) {
+  switch (setting) {
+    case GPUSetting::ClearMemoryPageState:
+      OVERRIDE_bool(clear_memory_page_state, static_cast<bool>(value));
+      break;
+    case GPUSetting::MemexportEnable:
+      OVERRIDE_bool(memexport_enable, static_cast<bool>(value));
+      break;
+    case GPUSetting::MemexportAwaitPixelExports:
+      OVERRIDE_bool(memexport_await_pixel_exports, static_cast<bool>(value));
+      break;
+    case GPUSetting::MemexportAwaitVertexExports:
+      OVERRIDE_bool(memexport_await_vertex_exports, static_cast<bool>(value));
+      break;
+    case GPUSetting::OcclusionQueryVIZ:
+      OVERRIDE_bool(occlusion_query_viz, static_cast<bool>(value));
+      break;
+  }
+}
+
+bool GetGPUSetting(GPUSetting setting) {
+  switch (setting) {
+    case GPUSetting::ClearMemoryPageState:
+      return cvars::clear_memory_page_state;
+    case GPUSetting::MemexportEnable:
+      return cvars::memexport_enable;
+    case GPUSetting::MemexportAwaitPixelExports:
+      return cvars::memexport_await_pixel_exports;
+    case GPUSetting::MemexportAwaitVertexExports:
+      return cvars::memexport_await_vertex_exports;
+    case GPUSetting::OcclusionQueryVIZ:
+      return cvars::occlusion_query_viz;
+    default:
+      return false;
+  }
+}
+
+bool IsMemexportAwaited(bool used_vertex, bool used_pixel) {
+  return (used_pixel && cvars::memexport_await_pixel_exports) ||
+         (used_vertex && cvars::memexport_await_vertex_exports);
+}
+
+static ZPDMode ParseZPDMode() {
+  const std::string& mode = cvars::occlusion_query;
+  if (mode == "strict") {
+    return ZPDMode::kStrict;
+  } else if (mode == "fast") {
+    return ZPDMode::kFast;
+  } else if (mode == "fast-alt") {
+    return ZPDMode::kFastAlt;
+  } else {
+    // Default to "fake" for any unrecognized value.
+    return ZPDMode::kFake;
+  }
+}
+
+static void SetZPDModeCvar(const std::string& mode) {
+  OVERRIDE_string(occlusion_query, mode);
+}
+
+using namespace xe::gpu::xenos;
+
+CommandProcessor::CommandProcessor(GraphicsSystem* graphics_system,
+                                   kernel::KernelState* kernel_state)
+    : reader_(nullptr, 0),
+      memory_(graphics_system->memory()),
+      kernel_state_(kernel_state),
+      graphics_system_(graphics_system),
+      register_file_(graphics_system_->register_file()),
+      trace_writer_(graphics_system->memory()->physical_membase()),
+      worker_running_(true),
+      write_ptr_index_event_(xe::threading::Event::CreateAutoResetEvent(false)),
+      write_ptr_index_(0) {
+  assert_not_null(write_ptr_index_event_);
+  // Parse and cache ZPD mode once.
+  cached_zpd_mode_ = ParseZPDMode();
+}
+
+CommandProcessor::~CommandProcessor() = default;
+
+bool CommandProcessor::Initialize() {
+  // Initialize the gamma ramps to their default (linear) values - taken from
+  // what games set when starting with the sRGB (return value 1)
+  // VdGetCurrentDisplayGamma.
+  for (uint32_t i = 0; i < 256; ++i) {
+    uint32_t value = i * 0x3FF / 0xFF;
+    reg::DC_LUT_30_COLOR& gamma_ramp_entry = gamma_ramp_256_entry_table_[i];
+    gamma_ramp_entry.color_10_blue = value;
+    gamma_ramp_entry.color_10_green = value;
+    gamma_ramp_entry.color_10_red = value;
+  }
+  for (uint32_t i = 0; i < 128; ++i) {
+    reg::DC_LUT_PWL_DATA gamma_ramp_entry = {};
+    gamma_ramp_entry.base = (i * 0xFFFF / 0x7F) & ~UINT32_C(0x3F);
+    gamma_ramp_entry.delta = i < 0x7F ? 0x200 : 0;
+    for (uint32_t j = 0; j < 3; ++j) {
+      gamma_ramp_pwl_rgb_[i][j] = gamma_ramp_entry;
+    }
+  }
+
+  worker_running_ = true;
+  worker_thread_ =
+      kernel::object_ref<kernel::XHostThread>(new kernel::XHostThread(
+          kernel_state_, 128 * 1024, 0,
+          [this]() {
+            WorkerThreadMain();
+            return 0;
+          },
+          kernel_state_->GetIdleProcess()));
+  worker_thread_->set_name("GPU Commands");
+  worker_thread_->Create();
+
+  return true;
+}
+
+void CommandProcessor::Shutdown() {
+  // Already stopped if drained early during relaunch (stopped again at
+  // teardown).
+  if (!worker_thread_) {
+    return;
+  }
+
+  EndTracing();
+
+  worker_running_ = false;
+  write_ptr_index_event_->Set();
+  worker_thread_->Wait(0, 0, 0, nullptr);
+  worker_thread_.reset();
+}
+
+void CommandProcessor::InitializeShaderStorage(
+    const std::filesystem::path& cache_root, uint32_t title_id, bool blocking,
+    std::function<void()> completion_callback) {
+  if (completion_callback) {
+    completion_callback();
+  }
+}
+
+void CommandProcessor::RequestFrameTrace(
+    const std::filesystem::path& root_path) {
+  if (trace_state_ == TraceState::kStreaming) {
+    XELOGE("Streaming trace; cannot also trace frame.");
+    return;
+  }
+  if (trace_state_ == TraceState::kSingleFrame) {
+    XELOGE("Frame trace already pending; ignoring.");
+    return;
+  }
+  trace_state_ = TraceState::kSingleFrame;
+  trace_frame_path_ = root_path;
+}
+
+void CommandProcessor::SetTraceFrameNumbers(
+    const std::filesystem::path& root_path,
+    std::vector<uint32_t> frame_numbers) {
+  assert_false(worker_running_);
+  trace_frame_path_ = root_path;
+  trace_frame_numbers_ = std::move(frame_numbers);
+}
+
+void CommandProcessor::BeginTracing(const std::filesystem::path& root_path) {
+  if (trace_state_ == TraceState::kStreaming) {
+    XELOGE("Streaming already active; ignoring request.");
+    return;
+  }
+  if (trace_state_ == TraceState::kSingleFrame) {
+    XELOGE("Frame trace pending; ignoring streaming request.");
+    return;
+  }
+  // Streaming starts on the next primary buffer execute.
+  trace_state_ = TraceState::kStreaming;
+  trace_stream_path_ = root_path;
+}
+
+void CommandProcessor::EndTracing() {
+  if (!trace_writer_.is_open()) {
+    return;
+  }
+  assert_true(trace_state_ == TraceState::kStreaming);
+  trace_state_ = TraceState::kDisabled;
+  trace_writer_.Close();
+}
+
+void CommandProcessor::RestoreRegisters(uint32_t first_register,
+                                        const uint32_t* register_values,
+                                        uint32_t register_count,
+                                        bool execute_callbacks) {
+  if (first_register > RegisterFile::kRegisterCount ||
+      RegisterFile::kRegisterCount - first_register < register_count) {
+    XELOGW(
+        "CommandProcessor::RestoreRegisters out of bounds (0x{:X} registers "
+        "starting with 0x{:X}, while a total of 0x{:X} registers are stored)",
+        register_count, first_register, RegisterFile::kRegisterCount);
+    if (first_register > RegisterFile::kRegisterCount) {
+      return;
+    }
+    register_count =
+        std::min(uint32_t(RegisterFile::kRegisterCount) - first_register,
+                 register_count);
+  }
+  if (execute_callbacks) {
+    for (uint32_t i = 0; i < register_count; ++i) {
+      WriteRegister(first_register + i, register_values[i]);
+    }
+  } else {
+    std::memcpy(register_file_->values + first_register, register_values,
+                sizeof(uint32_t) * register_count);
+#if XE_PLATFORM_PS5
+    ++xps360_ds_gen_;  // XPS360 DS restore
+    ::xe::gpu::xps360_dp::BumpAll(xps360_dp_ver_);  // XPS360 dp restore
+    ::xe::gpu::xps360_rpl::g.f_dirty = true;  // XPS360 rpl restore: rehash
+    ::xe::gpu::xps360_rp3::Restored();  // XPS360 rp3 restore: taint open IBs
+    ++xps360_ds_fetch_gen_;
+#endif
+  }
+#if XE_PLATFORM_PS5
+  // XPS360 3i: the split's front file copies register_file_ again.
+  xps360_front_valid_.store(false, std::memory_order_release);
+#endif
+}
+
+void CommandProcessor::RestoreGammaRamp(
+    const reg::DC_LUT_30_COLOR* new_gamma_ramp_256_entry_table,
+    const reg::DC_LUT_PWL_DATA* new_gamma_ramp_pwl_rgb,
+    uint32_t new_gamma_ramp_rw_component) {
+  std::memcpy(gamma_ramp_256_entry_table_, new_gamma_ramp_256_entry_table,
+              sizeof(reg::DC_LUT_30_COLOR) * 256);
+  std::memcpy(gamma_ramp_pwl_rgb_, new_gamma_ramp_pwl_rgb,
+              sizeof(reg::DC_LUT_PWL_DATA) * 3 * 128);
+  gamma_ramp_rw_component_ = new_gamma_ramp_rw_component;
+  OnGammaRamp256EntryTableValueWritten();
+  OnGammaRampPWLValueWritten();
+}
+
+void CommandProcessor::CallInThread(std::function<void()> fn) {
+  if (pending_fns_.empty() &&
+      kernel::XThread::IsInThread(worker_thread_.get())) {
+    fn();
+  } else {
+    pending_fns_.push(std::move(fn));
+  }
+}
+
+void CommandProcessor::ClearCaches() {}
+
+void CommandProcessor::InvalidateGpuMemory() {}
+
+void CommandProcessor::ClearReadbackBuffers() {}
+
+bool CommandProcessor::IsReadbackResolveEnabled() const {
+#if XE_PLATFORM_PS5
+  // XPS360 2p: under zero-copy, for every game.
+  // XPS360 6q watch: unless ps5_zero_copy_read_watch (per game).
+  if (cvars::shared_memory_zero_copy && !cvars::ps5_zero_copy_read_watch) {
+    return false;
+  }
+#endif
+  return cvars::readback_resolve;
+}
+
+void CommandProcessor::SetZPDMode(ZPDMode mode) {
+  if (cached_zpd_mode_ == mode) {
+    return;
+  }
+  // Close any active query segment before the mode changes so that a
+  // BeginQuery recorded under the old mode gets a matching EndQuery.
+  // Without this, switching to kFake mid-frame would cause EndRenderPass
+  // to skip CloseQuerySegment, leaving the query dangling.
+  if (active_segment_.segment_active) {
+    CloseQuerySegment();
+  }
+  cached_zpd_mode_ = mode;
+  zpd_mode_ = mode;
+  const char* mode_str = "fake";
+  switch (mode) {
+    case ZPDMode::kFast:
+      mode_str = "fast";
+      break;
+    case ZPDMode::kFastAlt:
+      mode_str = "fast-alt";
+      break;
+    case ZPDMode::kStrict:
+      mode_str = "strict";
+      break;
+    default:
+      break;
+  }
+  SetZPDModeCvar(mode_str);
+
+  // Save to per-game config if a title is loaded.
+  config::SaveGameConfigSetting(
+      kernel_state_ ? kernel_state_->emulator() : nullptr, "GPU",
+      "occlusion_query", std::string(mode_str));
+}
+
+void CommandProcessor::SetDesiredSwapPostEffect(
+    SwapPostEffect swap_post_effect) {
+  if (swap_post_effect_desired_ == swap_post_effect) {
+    return;
+  }
+  swap_post_effect_desired_ = swap_post_effect;
+  CallInThread([this, swap_post_effect]() {
+    swap_post_effect_actual_ = swap_post_effect;
+  });
+}
+
+void CommandProcessor::ThrottlePresentation() {
+#if XE_PLATFORM_PS5  // XPS360 4a (no limiter)
+  // No second clock on the PS5: nothing sleeps or spins at the guest's swap.
+  // The frame goes to the presenter when it is ready; the display's FIFO and
+  // the guest vblank it drives (graphics_system.cc) are the only pacing.
+  // framerate_limit is not read. This call is once per guest swap: the swap
+  // timeline (base/xps360_vclock.h).
+  xps360_vclock::NoteSwap(GetGuestVblankRateHz());
+  xps360_gameclock::NoteSwap();  // XPS360 dt-i swaps
+  return;
+#endif
+  // Host frame rate limiting based on framerate_limit cvar.
+  const uint32_t framerate_limit = cvars::framerate_limit;
+
+  if (framerate_limit == 0) {
+    // No host frame limiting
+    return;
+  }
+
+  const double target_duration_ms =
+      1000.0 / static_cast<double>(framerate_limit);
+  const uint64_t tick_freq = Clock::guest_tick_frequency();
+
+  const uint64_t target_duration_ticks = static_cast<uint64_t>(
+      target_duration_ms * static_cast<double>(tick_freq) / 1000.0);
+
+  // Spin until target duration has elapsed
+  while (true) {
+    const uint64_t current_time = Clock::QueryGuestTickCount();
+    const uint64_t time_delta = current_time - last_swap_time_;
+
+    if (time_delta >= target_duration_ticks) {
+      // If we've fallen behind by more than 2 frames, reset to catch up
+      if (time_delta > target_duration_ticks * 2) {
+        last_swap_time_ = current_time;
+      } else {
+        last_swap_time_ += target_duration_ticks;
+      }
+      return;
+    }
+
+    const double elapsed_ms = static_cast<double>(time_delta) /
+                              (static_cast<double>(tick_freq) / 1000.0);
+
+    const double remaining_ms = target_duration_ms - elapsed_ms;
+#if XE_PLATFORM_WIN32
+    // Sleep 90% of remaining, spin the rest for accuracy
+    const uint64_t sleep_ns =
+        static_cast<uint64_t>(remaining_ms * 1000000.0 * 0.90);
+    if (sleep_ns > 0) {
+      xe::threading::NanoSleep(sleep_ns);
+    }
+#elif XE_PLATFORM_MAC
+    // Darwin's nanosleep oversleeps by 100-500us; NanoSleepPrecise spins the
+    // tail so 60Hz targets don't miss their frame budget.
+    const uint64_t sleep_ns = static_cast<uint64_t>(remaining_ms * 1000000.0);
+    if (sleep_ns > 0) {
+      xe::threading::NanoSleepPrecise(sleep_ns);
+    }
+#else
+    const uint64_t sleep_ns = static_cast<uint64_t>(remaining_ms * 1000000.0);
+    if (sleep_ns > 0) {
+      xe::threading::NanoSleep(sleep_ns);
+    }
+#endif
+  }
+}
+
+std::string CommandProcessor::GetTitleStateSuffix() const {
+  std::lock_guard<std::mutex> lock(title_state_suffix_mutex_);
+  return title_state_suffix_;
+}
+
+void CommandProcessor::SetTitleStateSuffix(std::string suffix) {
+  std::lock_guard<std::mutex> lock(title_state_suffix_mutex_);
+  title_state_suffix_ = std::move(suffix);
+}
+
+#if XE_PLATFORM_PS5
+}  // namespace gpu
+}  // namespace xe
+extern "C" int scePthreadSetaffinity(pthread_t thread, uint64_t mask);
+DECLARE_bool(ps5_pin_gpu_threads);  // XPS360 2u (app_ps5)
+namespace xe {
+namespace gpu {
+#endif
+void CommandProcessor::WorkerThreadMain() {
+#if XE_PLATFORM_PS5
+  if (cvars::ps5_pin_gpu_threads) {  // XPS360 2u
+    scePthreadSetaffinity(pthread_self(), uint64_t(1) << 6);
+  }
+#endif
+  if (!SetupContext()) {
+    xe::FatalError("Unable to setup command processor internal state");
+    return;
+  }
+  SetTitleStateSuffix(MakeTitleStateSuffix());
+#if XE_PLATFORM_PS5
+  xps360_gpt::ActivateThisThread();  // XPS360 gpt thread
+#endif
+
+  while (worker_running_) {
+#if XE_PLATFORM_PS5
+    if (!pending_fns_.empty()) {
+      // XPS360 3j: thread B parked, the log applied, before they run.
+      Xps360SplitReplay();
+    }
+#endif
+#if XE_PLATFORM_PS5
+    if (xps360_a5_watch_ && !pending_fns_.empty()) {  // XPS360 A5 fns
+      Xps360A5SyncPoint(2);
+    }
+#endif
+    while (!pending_fns_.empty()) {
+      auto fn = std::move(pending_fns_.front());
+      pending_fns_.pop();
+#if XE_PLATFORM_PS5
+      xps360_split::Bump(xps360_split::kCallInThread);  // XPS360 3i step 0
+#endif
+      fn();
+    }
+
+    uint32_t write_ptr_index = write_ptr_index_.load();
+    if (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index) {
+      SCOPE_profile_cpu_i("gpu", "xe::gpu::CommandProcessor::Stall");
+#if XE_PLATFORM_PS5
+      const uint64_t xps360_wait_t0 = xps360_stats::Ticks();
+      xps360_gpt::Scope xps360_gpt_idle(xps360_gpt::kIdle);  // XPS360 gpt idle
+#endif
+      // We've run out of commands to execute.
+      // We spin here waiting for new ones, as the overhead of waiting on our
+      // event is too high.
+#if XE_PLATFORM_PS5
+      // XPS360 3j: with thread B running, B does the GPU side of waiting
+      // (PrepareForWait, held signals, strict ZPD) once it has caught up.
+      const bool xps360_b_waits = Xps360SplitIdleBegin();
+      if (!xps360_b_waits)
+#endif
+      PrepareForWait();
+      uint32_t loop_count = 0;
+      do {
+        // If we spin around too much, revert to a "low-power" state.
+        if (loop_count > 500) {
+          constexpr int wait_time_ms = 2;
+          xe::threading::Wait(write_ptr_index_event_.get(), true,
+                              std::chrono::milliseconds(wait_time_ms));
+          // Strict ZPD may still owe the guest a report it's spinning on with
+          // nothing left in the ring.
+          if (
+#if XE_PLATFORM_PS5
+              !xps360_b_waits &&  // XPS360 3j
+#endif
+              zpd_mode_ == ZPDMode::kStrict && zpd_awaited_report_count_) {
+            PrepareForWait();
+          }
+        } else {
+#if XE_PLATFORM_PS5  // XPS360 4b (gpu idle)
+          // sched_yield is a system call (~4.4 us, 32,000 a second in GTA
+          // IV: 140 ms/s of this thread). Pause for about half that instead;
+          // the loop looks at the write pointer after every pass as before.
+          if (cvars::ps5_gpu_idle_spin) {
+            xps360_p1::PauseSlice();
+            xps360_p1::Add(xps360_p1::gpu_idle_pauses, 1);
+          } else
+#endif
+          xe::threading::MaybeYield();
+        }
+        loop_count++;
+        // The guest may be spinning on a held-back signal.
+#if XE_PLATFORM_PS5
+        if (!xps360_b_waits)  // XPS360 3j: else B does it
+#endif
+        SubmitHeldSignals();
+#if XE_PLATFORM_PS5
+        if (xps360_a5_deferring_) {  // XPS360 A5 idle
+          Xps360A5Idle();
+        }
+#endif
+        write_ptr_index = write_ptr_index_.load();
+      } while (worker_running_ && pending_fns_.empty() &&
+               (write_ptr_index == 0xBAADF00D ||
+                read_ptr_index_ == write_ptr_index));
+#if XE_PLATFORM_PS5
+      if (xps360_b_waits) {
+        Xps360SplitIdleEnd();  // XPS360 3j: B returns from its wait itself
+      } else
+#endif
+      ReturnFromWait();
+#if XE_PLATFORM_PS5
+      xps360_stats::Add(xps360_stats::cp_wait_ticks,
+                        xps360_stats::Ticks() - xps360_wait_t0);
+#endif
+      if (!worker_running_ || !pending_fns_.empty()) {
+        continue;
+      }
+    }
+    assert_true(read_ptr_index_ != write_ptr_index);
+
+    // Execute. Note that we handle wraparound transparently.
+#if XE_PLATFORM_PS5
+    const uint64_t xps360_exec_t0 = xps360_stats::Ticks();
+#endif
+#if XE_PLATFORM_PS5
+    {
+      xps360_gpt::Scope xps360_gpt_pm4(xps360_gpt::kPm4);  // XPS360 gpt pm4
+      read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
+    }
+#else
+    read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
+#endif
+#if XE_PLATFORM_PS5
+    xps360_stats::Add(xps360_stats::cp_exec_ticks,
+                      xps360_stats::Ticks() - xps360_exec_t0);
+#endif
+#if XE_PLATFORM_PS5
+    // XPS360 3j: thread B did this (and the write-back below) at the burst's
+    // end record, in stream order.
+    if (!Xps360SplitTakeBEnd()) {
+#endif
+    PerformCompletedHeldSignals();
+
+    // ExecutePrimaryBuffer republishes this every read_ptr_update_freq_ dwords
+    // as it drains, this is the final position for the burst.
+    // Keep in mind that the gpu also updates the cpu-side copy if the write
+    // pointer and read pointer would be equal
+    if (read_ptr_writeback_ptr_) {
+      xe::store_and_swap<uint32_t>(
+          memory_->TranslatePhysical(read_ptr_writeback_ptr_), read_ptr_index_);
+    }
+#if XE_PLATFORM_PS5
+    }  // XPS360 3j
+#endif
+
+    // FIXME: We're supposed to process the WAIT_UNTIL register at this point,
+    // but no games seem to actually use it.
+  }
+
+  SetTitleStateSuffix({});
+#if XE_PLATFORM_PS5
+  Xps360SplitStopB();  // XPS360 3j: B ends before the context goes
+#endif
+  // The guest they are for is going away.
+  held_guest_signals_.clear();
+  ShutdownContext();
+}
+
+void CommandProcessor::Pause() {
+  if (paused_) {
+    return;
+  }
+  paused_ = true;
+
+  threading::Fence fence;
+  CallInThread([&fence]() {
+    fence.Signal();
+    threading::Thread::GetCurrentThread()->Suspend();
+  });
+
+  fence.Wait();
+}
+
+void CommandProcessor::Resume() {
+  if (!paused_) {
+    return;
+  }
+  paused_ = false;
+
+  worker_thread_->thread()->Resume();
+}
+
+bool CommandProcessor::Save(ByteStream* stream) {
+  assert_true(paused_);
+
+  stream->Write<uint32_t>(primary_buffer_ptr_);
+  stream->Write<uint32_t>(primary_buffer_size_);
+  stream->Write<uint32_t>(read_ptr_index_);
+  stream->Write<uint32_t>(read_ptr_update_freq_);
+  stream->Write<uint32_t>(read_ptr_writeback_ptr_);
+  stream->Write<uint32_t>(write_ptr_index_.load());
+
+  return true;
+}
+
+bool CommandProcessor::Restore(ByteStream* stream) {
+  assert_true(paused_);
+
+  primary_buffer_ptr_ = stream->Read<uint32_t>();
+  primary_buffer_size_ = stream->Read<uint32_t>();
+  read_ptr_index_ = stream->Read<uint32_t>();
+  read_ptr_update_freq_ = stream->Read<uint32_t>();
+  read_ptr_writeback_ptr_ = stream->Read<uint32_t>();
+  write_ptr_index_.store(stream->Read<uint32_t>());
+
+  return true;
+}
+
+bool CommandProcessor::SetupContext() {
+  ResetVIZState();
+  viz_enabled_ = cvars::occlusion_query_viz;
+  ResetZPDState();
+  return true;
+}
+
+void CommandProcessor::ShutdownContext() {
+  ResetVIZState();
+  ResetZPDState();
+}
+
+uint32_t CommandProcessor::GuestReadPtrOffset(int32_t offset) const {
+  return uint32_t(reader_.read_ptr() -
+                  reinterpret_cast<uintptr_t>(memory_->physical_membase()) +
+                  offset);
+}
+
+void CommandProcessor::InitializeRingBuffer(uint32_t ptr, uint32_t size_log2) {
+  read_ptr_index_ = 0;
+  primary_buffer_ptr_ = ptr;
+  primary_buffer_size_ = uint32_t(1) << (size_log2 + 3);
+
+  std::memset(kernel_state_->memory()->TranslatePhysical(primary_buffer_ptr_),
+              0, primary_buffer_size_);
+}
+
+void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr,
+                                                  uint32_t block_size_log2) {
+  // CP_RB_RPTR_ADDR Ring Buffer Read Pointer Address 0x70C
+  // ptr = RB_RPTR_ADDR, pointer to write back the address to.
+  read_ptr_writeback_ptr_ = ptr;
+  // CP_RB_CNTL Ring Buffer Control 0x704
+  // block_size = RB_BLKSZ, log2 of the number of quadwords read between
+  // updates of the read pointer. Kept in dwords, the unit read_ptr_index_ and
+  // the write-back use. Usually 6, so 128 dwords.
+  read_ptr_update_freq_ = (uint32_t(1) << std::min(block_size_log2, 19u)) * 2;
+}
+
+XE_NOINLINE XE_COLD void CommandProcessor::LogKickoffInitator(uint32_t value) {
+  cpu::backend::GuestPseudoStackTrace st;
+
+  if (logging::ShouldLog(LogLevel::Debug) &&
+      kernel_state_->processor()->backend()->PopulatePseudoStacktrace(&st)) {
+    logging::LoggerBatch<LogLevel::Debug> log_initiator{};
+
+    log_initiator("Updating read ptr to {}, initiator stacktrace below\n",
+                  value);
+
+    for (uint32_t i = 0; i < st.count; ++i) {
+      log_initiator("\t{:08X}\n", st.return_addrs[i]);
+    }
+
+    if (st.truncated_flag) {
+      log_initiator("\t(Truncated stacktrace to {} entries)\n",
+                    cpu::backend::MAX_GUEST_PSEUDO_STACKTRACE_ENTRIES);
+    }
+    log_initiator.submit('d');
+  }
+}
+
+void CommandProcessor::UpdateWritePointer(uint32_t value) {
+  XE_UNLIKELY_IF(cvars::log_ringbuffer_kickoff_initiator_bts) {
+    LogKickoffInitator(value);
+  }
+  write_ptr_index_ = value;
+  write_ptr_index_event_->SetBoostPriority();
+}
+
+void CommandProcessor::LogRegisterSet(uint32_t register_index, uint32_t value) {
+#if XE_ENABLE_GPU_REG_WRITE_LOGGING == 1
+  if (cvars::log_guest_driven_gpu_register_written_values &&
+      logging::ShouldLog(LogLevel::Debug)) {
+    const RegisterInfo* reginfo = RegisterFile::GetRegisterInfo(register_index);
+
+    if (!reginfo) {
+      XELOGD("Unknown_Reg{:04X} <- {:08X}\n", register_index, value);
+    } else {
+      XELOGD("{} <- {:08X}\n", reginfo->name, value);
+    }
+  }
+#endif
+}
+
+void CommandProcessor::LogRegisterSets(uint32_t base_register_index,
+                                       const uint32_t* values,
+                                       uint32_t n_values) {
+#if XE_ENABLE_GPU_REG_WRITE_LOGGING == 1
+  if (cvars::log_guest_driven_gpu_register_written_values &&
+      logging::ShouldLog(LogLevel::Debug)) {
+    auto target = logging::internal::GetThreadBuffer();
+
+    auto target_ptr = target.first;
+
+    size_t total_size = 0;
+
+    size_t rem_size = target.second;
+
+    for (uint32_t i = 0; i < n_values; ++i) {
+      uint32_t register_index = base_register_index + i;
+
+      uint32_t value = xe::load_and_swap<uint32_t>(&values[i]);
+
+      const RegisterInfo* reginfo =
+          RegisterFile::GetRegisterInfo(register_index);
+
+      if (!reginfo) {
+        auto tmpres = fmt::format_to_n(target_ptr, rem_size,
+                                       "Unknown_Reg{:04X} <- {:08X}\n",
+                                       register_index, value);
+        target_ptr = tmpres.out;
+        rem_size -= tmpres.size;
+        total_size += tmpres.size;
+
+      } else {
+        auto tmpres = fmt::format_to_n(target_ptr, rem_size, "{} <- {:08X}\n",
+                                       reginfo->name, value);
+        rem_size -= tmpres.size;
+        target_ptr = tmpres.out;
+        total_size += tmpres.size;
+      }
+    }
+    logging::internal::AppendLogLine(LogLevel::Debug, 'd', total_size);
+  }
+#endif
+}
+
+void CommandProcessor::WriteGuestFence(uint8_t* destination,
+                                       uint32_t physical_address,
+                                       uint32_t value) {
+  HeldGuestSignal signal;
+  signal.destination = destination;
+  signal.physical_address = physical_address;
+  signal.value = value;
+  HoldOrPerformGuestSignal(signal);
+}
+
+void CommandProcessor::DispatchGuestInterrupt(uint32_t cpu_mask) {
+  HeldGuestSignal signal;
+  signal.value = cpu_mask;
+  HoldOrPerformGuestSignal(signal);
+}
+
+void CommandProcessor::HoldOrPerformGuestSignal(const HeldGuestSignal& signal) {
+#if XE_PLATFORM_PS5
+  if (xps360_a5_deferring_ && Xps360A5HoldSignal(signal)) {
+    return;  // XPS360 A5 signal: goes out with its frame's draws
+  }
+#endif
+  uint64_t submission = TakeMemexportSignalSubmission();
+#if XE_PLATFORM_PS5
+  submission = std::max(submission, Xps360TakeSignalCompletedNeed());  // XPS360 2w
+#endif
+#if XE_PLATFORM_PS5
+  const uint64_t xps360_submitted = Xps360TakeSignalSubmittedNeed();  // XPS360 2k
+#else
+  const uint64_t xps360_submitted = 0;
+#endif
+  PerformCompletedHeldSignals();
+#if XE_PLATFORM_PS5
+  // XPS360 7u: a fence's draws must have finished reading guest RAM in place.
+  uint64_t xps360_zc = 0;
+  if (signal.destination) {
+    xps360_zc = Xps360TakeSignalZeroCopyNeed();
+    if (xps360_zc <= GetCompletedSubmission()) {
+      xps360_zc = 0;
+    }
+    if ((++xps360_7u_fences_ & 4095) == 0) {
+      Xps360Log7u();
+    }
+  }
+#endif
+#if XE_PLATFORM_PS5
+  // XPS360 fsx irq: a CP interrupt queues behind held fences (FIFO), so with
+  // the 7u hold it waits for the GPU to finish every draw before it. With
+  // ps5_fsx_irq_early it is performed at once when its own needs are met and
+  // every signal ahead is a fence held ONLY for zero-copy reads (those draws
+  // still read guest RAM in place; the fences stay held and keep their
+  // order among themselves).
+  if (!signal.destination) {
+    bool xps360_fsx_zc_only = !held_guest_signals_.empty();
+    for (const HeldGuestSignal& xps360_ahead : held_guest_signals_) {
+      if (!xps360_ahead.destination || !xps360_ahead.xps360_zc ||
+          !xps360_ahead.xps360_cp_may_read) {
+        xps360_fsx_zc_only = false;
+        break;
+      }
+    }
+    const bool xps360_fsx_own_met =
+        submission <= GetCompletedSubmission() &&
+        xps360_submitted <= Xps360SubmittedThrough();
+    if (xps360_fsx_zc_only && xps360_fsx_own_met &&
+        cvars::ps5_fsx_irq_early) {
+      xps360_fsx::NoteIrqEarly();
+      PerformGuestSignal(signal);
+      return;
+    }
+    if (!held_guest_signals_.empty() || !xps360_fsx_own_met) {
+      xps360_fsx::NoteIrqHeld(!xps360_fsx_own_met    ? 1
+                              : xps360_fsx_zc_only ? 0
+                                                   : 2);
+    }
+  }
+#endif
+  if (held_guest_signals_.empty() && submission <= GetCompletedSubmission()
+#if XE_PLATFORM_PS5
+      && xps360_submitted <= Xps360SubmittedThrough()
+      && !xps360_zc  // XPS360 7u
+#endif
+  ) {
+    PerformGuestSignal(signal);
+    return;
+  }
+  HeldGuestSignal& held = held_guest_signals_.emplace_back(signal);
+  held.submission = submission;
+  held.xps360_submitted = xps360_submitted;
+#if XE_PLATFORM_PS5
+  // XPS360 7u hold: the CP may read it early only without another reason.
+  held.xps360_cp_may_read = submission <= GetCompletedSubmission() &&
+                            xps360_submitted <= Xps360SubmittedThrough();
+  if (xps360_zc) {
+    held.xps360_zc = true;
+    held.submission = std::max(submission, xps360_zc);
+    xps360_zc_held_submission_ =
+        std::max(xps360_zc_held_submission_, xps360_zc);
+    ++xps360_7u_held_;
+    static bool xps360_7u_engaged = false;  // XPS360 7u engaged line
+    if (!xps360_7u_engaged) {
+      xps360_7u_engaged = true;
+      XELOGI("XPS360 7u zero-copy fence hold engaged: reason a guest fence "
+             "at {:08X} came before submission {} (its draws read guest RAM "
+             "in place) finished on the GPU - held until it does",
+             signal.physical_address, xps360_zc);
+    }
+  }
+#endif
+  held.held_since = std::chrono::steady_clock::now();
+  held_guest_signals_submission_ =
+      std::max(held_guest_signals_submission_, submission);
+#if XE_PLATFORM_PS5
+  // XPS360 fsx kick: a fence held for zero-copy reads sends its draws to the
+  // GPU now (ps5_fsx_fence_kick_draws) instead of when the CP next blocks.
+  // ('held' is not used after this: the kick may perform held signals.)
+  if (xps360_zc && cvars::ps5_fsx_fence_kick_draws &&
+      Xps360FsxFenceKick(xps360_zc)) {
+    xps360_fsx::NoteFenceKick();
+  }
+#endif
+  // A trace records the write right after and has to see it.
+  if (trace_writer_.is_open()) {
+    PerformHeldSignals(held_guest_signals_.size());
+  }
+}
+
+void CommandProcessor::PerformGuestSignal(const HeldGuestSignal& signal) {
+  if (signal.destination) {
+    xe::store(signal.destination, signal.value);
+    return;
+  }
+#if XE_PLATFORM_PS5
+  xps360_fsx::NoteIrqPerformed();  // XPS360 fsx irq performed
+#endif
+  for (int n = 0; n < 6; n++) {
+    if (signal.value & (1 << n)) {
+      graphics_system_->DispatchInterruptCallback(1, n);
+    }
+  }
+}
+
+#if XE_PLATFORM_PS5
+// XPS360 7u (poll answer, log)
+bool CommandProcessor::Xps360HeldValueForPoll(uint32_t physical_address,
+                                              uint32_t* raw) const {
+  size_t n = held_guest_signals_.size();
+  for (; n; --n) {
+    const HeldGuestSignal& held = held_guest_signals_[n - 1];
+    // Masked as TranslatePhysical does.
+    if (held.destination &&
+        !((held.physical_address ^ physical_address) & 0x1FFFFFFF)) {
+      break;
+    }
+  }
+  if (!n) {
+    return false;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (!held_guest_signals_[i].xps360_cp_may_read) {
+      return false;
+    }
+  }
+  *raw = held_guest_signals_[n - 1].value;
+  return true;
+}
+
+void CommandProcessor::Xps360Log7u() {
+  XELOGI(
+      "XPS360 7u zero-copy fences: 4096 fences, {} held until their draws "
+      "finished on the GPU (avg {} us, longest {} us, {} over 8 ms), {} idle "
+      "kicks, {} GPU-stream polls answered from a held fence ({})",
+      xps360_7u_held_,
+      xps360_7u_done_ ? xps360_7u_hold_us_ / xps360_7u_done_ : 0,
+      xps360_7u_longest_us_, xps360_7u_over8_, xps360_7u_kicks_,
+      xps360_7u_polls_,
+      cvars::ps5_zc_fence_hold ? "on" : "off (ps5_zc_fence_hold = false)");
+  xps360_7u_held_ = xps360_7u_done_ = xps360_7u_hold_us_ = 0;
+  xps360_7u_longest_us_ = xps360_7u_over8_ = xps360_7u_kicks_ = 0;
+  xps360_7u_polls_ = 0;
+}
+#endif
+
+void CommandProcessor::PerformCompletedHeldSignals() {
+  if (!held_guest_signals_.empty()) {
+    PerformHeldSignals(0);
+  }
+}
+
+void CommandProcessor::SubmitHeldSignals() {
+  if (!held_guest_signals_.empty()) {
+    EndSubmissionForHeldSignals(held_guest_signals_submission_);
+#if XE_PLATFORM_PS5
+    // XPS360 7u kick: the CP idles / waits with a zero-copy fence held - the
+    // guest may be waiting for it, so its draws go to the GPU now.
+    if (xps360_zc_held_submission_ > xps360_zc_kicked_submission_) {
+      for (const HeldGuestSignal& held : held_guest_signals_) {
+        if (!held.xps360_zc) {
+          continue;
+        }
+        if (std::chrono::steady_clock::now() - held.held_since >=
+            std::chrono::microseconds(cvars::ps5_zc_fence_kick_us)) {
+          EndSubmissionForHeldSignals(xps360_zc_held_submission_);
+          xps360_zc_kicked_submission_ = xps360_zc_held_submission_;
+          ++xps360_7u_kicks_;
+        }
+        break;
+      }
+    }
+#endif
+    PerformHeldSignals(0);
+  }
+}
+
+void CommandProcessor::AwaitHeldSignalsWriting(uint32_t physical_address) {
+  size_t await_count = held_guest_signals_.size();
+  for (; await_count; --await_count) {
+    const HeldGuestSignal& signal = held_guest_signals_[await_count - 1];
+    // Masked as TranslatePhysical does.
+    if (signal.destination &&
+        !((signal.physical_address ^ physical_address) & 0x1FFFFFFF)) {
+      break;
+    }
+  }
+  PerformHeldSignals(await_count);
+}
+
+void CommandProcessor::AwaitHeldSignalsAndMemexport() {
+  uint64_t submission = TakeMemexportSignalSubmission();
+  if (submission) {
+    AwaitSubmissionForHeldSignals(submission);
+  }
+  PerformHeldSignals(held_guest_signals_.size());
+}
+
+void CommandProcessor::PerformHeldSignals(size_t await_count) {
+#if XE_PLATFORM_PS5
+  xps360_gpt::Scope xps360_gpt_fence(xps360_gpt::kFence);  // XPS360 gpt fences
+#endif
+  // A held-back signal is awaited after this long so a lost device that stops
+  // anything from completing doesn't leave the guest waiting for it forever.
+  constexpr auto kMaxHold = std::chrono::seconds(1);
+  while (!held_guest_signals_.empty()) {
+    const HeldGuestSignal& signal = held_guest_signals_.front();
+#if XE_PLATFORM_PS5
+    // XPS360 2k: submitted by the GPU Submit thread yet?
+    if (signal.xps360_submitted > Xps360SubmittedThrough()) {
+      if (!await_count &&
+          std::chrono::steady_clock::now() - signal.held_since < kMaxHold) {
+        return;
+      }
+      Xps360AwaitSubmitted();
+    }
+#endif
+    if (signal.submission > GetCompletedSubmission()) {
+      PollCompletedSubmission();
+      if (signal.submission > GetCompletedSubmission()) {
+        if (!await_count &&
+            std::chrono::steady_clock::now() - signal.held_since < kMaxHold) {
+          return;
+        }
+        AwaitSubmissionForHeldSignals(signal.submission);
+        if (signal.submission > GetCompletedSubmission()) {
+          XELOGE(
+              "A guest signal was held back for submission {}, which didn't "
+              "complete",
+              signal.submission);
+        }
+      }
+    }
+#if XE_PLATFORM_PS5
+    if (signal.xps360_zc) {  // XPS360 7u hold time
+      const uint64_t us = uint64_t(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - signal.held_since)
+              .count());
+      ++xps360_7u_done_;
+      xps360_7u_hold_us_ += us;
+      xps360_7u_longest_us_ = std::max(xps360_7u_longest_us_, us);
+      xps360_7u_over8_ += us >= 8000;
+    }
+#endif
+#if XE_PLATFORM_PS5
+    if (!signal.destination) {
+      xps360_fsx::NoteIrqHeldDone(signal.held_since);  // XPS360 fsx irq held
+    }
+#endif
+    PerformGuestSignal(signal);
+    held_guest_signals_.pop_front();
+    if (await_count) {
+      --await_count;
+    }
+  }
+}
+
+void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
+                                                  uint32_t value) {
+  RegisterFile& regs = *register_file_;
+  // Scratch register writeback.
+  if (index >= XE_GPU_REG_SCRATCH_REG0 && index <= XE_GPU_REG_SCRATCH_REG7) {
+    uint32_t scratch_reg = index - XE_GPU_REG_SCRATCH_REG0;
+    if ((1 << scratch_reg) & regs.values[XE_GPU_REG_SCRATCH_UMSK]) {
+      // Enabled - write to address.
+#if XE_PLATFORM_PS5
+      if (xps360_a5_watch_) {  // XPS360 A5 scratch: held draws go first
+        Xps360A5SyncPoint(1);
+      }
+#endif
+#if XE_PLATFORM_PS5
+      xps360_split::Bump(xps360_split::kScratchWriteBacks);  // XPS360 3i step 0
+#endif
+      SubmitResolvesForGuestSync();
+      uint32_t scratch_addr = regs.values[XE_GPU_REG_SCRATCH_ADDR];
+      uint32_t mem_addr = scratch_addr + (scratch_reg * 4);
+      xe::store_and_swap<uint32_t>(memory_->TranslatePhysical(mem_addr), value);
+    }
+  } else {
+    switch (index) {
+      // If this is a COHER register, set the dirty flag.
+      // This will block the command processor the next time it WAIT_MEM_REGs
+      // and allow us to synchronize the memory.
+      case XE_GPU_REG_COHER_STATUS_HOST: {
+        regs.values[index] |= UINT32_C(0x80000000);
+      } break;
+
+      case XE_GPU_REG_DC_LUT_RW_INDEX: {
+        // Reset the sequential read / write component index (see the M56
+        // DC_LUT_SEQ_COLOR documentation).
+        gamma_ramp_rw_component_ = 0;
+      } break;
+
+      case XE_GPU_REG_DC_LUT_SEQ_COLOR: {
+        // Should be in the 256-entry table writing mode.
+        assert_zero(regs[XE_GPU_REG_DC_LUT_RW_MODE] & 0b1);
+        auto gamma_ramp_rw_index = regs.Get<reg::DC_LUT_RW_INDEX>();
+        // DC_LUT_SEQ_COLOR is in the red, green, blue order, but the write
+        // enable mask is blue, green, red.
+        bool write_gamma_ramp_component =
+            (regs[XE_GPU_REG_DC_LUT_WRITE_EN_MASK] &
+             (UINT32_C(1) << (2 - gamma_ramp_rw_component_))) != 0;
+        if (write_gamma_ramp_component) {
+          reg::DC_LUT_30_COLOR& gamma_ramp_entry =
+              gamma_ramp_256_entry_table_[gamma_ramp_rw_index.rw_index];
+          // Bits 0:5 are hardwired to zero.
+          uint32_t gamma_ramp_seq_color =
+              regs.Get<reg::DC_LUT_SEQ_COLOR>().seq_color >> 6;
+          switch (gamma_ramp_rw_component_) {
+            case 0:
+              gamma_ramp_entry.color_10_red = gamma_ramp_seq_color;
+              break;
+            case 1:
+              gamma_ramp_entry.color_10_green = gamma_ramp_seq_color;
+              break;
+            case 2:
+              gamma_ramp_entry.color_10_blue = gamma_ramp_seq_color;
+              break;
+          }
+        }
+        if (++gamma_ramp_rw_component_ >= 3) {
+          gamma_ramp_rw_component_ = 0;
+          reg::DC_LUT_RW_INDEX new_gamma_ramp_rw_index = gamma_ramp_rw_index;
+          ++new_gamma_ramp_rw_index.rw_index;
+          WriteRegister(
+              XE_GPU_REG_DC_LUT_RW_INDEX,
+              xe::memory::Reinterpret<uint32_t>(new_gamma_ramp_rw_index));
+        }
+        if (write_gamma_ramp_component) {
+          OnGammaRamp256EntryTableValueWritten();
+        }
+      } break;
+
+      case XE_GPU_REG_DC_LUT_PWL_DATA: {
+        // Should be in the PWL writing mode.
+        assert_not_zero(regs[XE_GPU_REG_DC_LUT_RW_MODE] & 0b1);
+        auto gamma_ramp_rw_index = regs.Get<reg::DC_LUT_RW_INDEX>();
+        // Bit 7 of the index is ignored for PWL.
+        uint32_t gamma_ramp_rw_index_pwl = gamma_ramp_rw_index.rw_index & 0x7F;
+        // DC_LUT_PWL_DATA is likely in the red, green, blue order because
+        // DC_LUT_SEQ_COLOR is, but the write enable mask is blue, green, red.
+        bool write_gamma_ramp_component =
+            (regs[XE_GPU_REG_DC_LUT_WRITE_EN_MASK] &
+             (UINT32_C(1) << (2 - gamma_ramp_rw_component_))) != 0;
+        if (write_gamma_ramp_component) {
+          reg::DC_LUT_PWL_DATA& gamma_ramp_entry =
+              gamma_ramp_pwl_rgb_[gamma_ramp_rw_index_pwl]
+                                 [gamma_ramp_rw_component_];
+          auto gamma_ramp_value = regs.Get<reg::DC_LUT_PWL_DATA>();
+          // Bits 0:5 are hardwired to zero.
+          gamma_ramp_entry.base = gamma_ramp_value.base & ~UINT32_C(0x3F);
+          gamma_ramp_entry.delta = gamma_ramp_value.delta & ~UINT32_C(0x3F);
+        }
+        if (++gamma_ramp_rw_component_ >= 3) {
+          gamma_ramp_rw_component_ = 0;
+          reg::DC_LUT_RW_INDEX new_gamma_ramp_rw_index = gamma_ramp_rw_index;
+          // TODO(Triang3l): Should this increase beyond 7 bits for PWL?
+          // Direct3D 9 explicitly sets rw_index to 0x80 after writing the last
+          // PWL entry. However, the DC_LUT_RW_INDEX documentation says that for
+          // PWL, the bit 7 is ignored.
+          new_gamma_ramp_rw_index.rw_index =
+              (gamma_ramp_rw_index.rw_index & ~UINT32_C(0x7F)) |
+              ((gamma_ramp_rw_index_pwl + 1) & 0x7F);
+          WriteRegister(
+              XE_GPU_REG_DC_LUT_RW_INDEX,
+              xe::memory::Reinterpret<uint32_t>(new_gamma_ramp_rw_index));
+        }
+        if (write_gamma_ramp_component) {
+          OnGammaRampPWLValueWritten();
+        }
+      } break;
+
+      case XE_GPU_REG_DC_LUT_30_COLOR: {
+        // Should be in the 256-entry table writing mode.
+        assert_zero(regs[XE_GPU_REG_DC_LUT_RW_MODE] & 0b1);
+        auto gamma_ramp_rw_index = regs.Get<reg::DC_LUT_RW_INDEX>();
+        uint32_t gamma_ramp_write_enable_mask =
+            regs[XE_GPU_REG_DC_LUT_WRITE_EN_MASK] & 0b111;
+        if (gamma_ramp_write_enable_mask) {
+          reg::DC_LUT_30_COLOR& gamma_ramp_entry =
+              gamma_ramp_256_entry_table_[gamma_ramp_rw_index.rw_index];
+          auto gamma_ramp_value = regs.Get<reg::DC_LUT_30_COLOR>();
+          if (gamma_ramp_write_enable_mask & 0b001) {
+            gamma_ramp_entry.color_10_blue = gamma_ramp_value.color_10_blue;
+          }
+          if (gamma_ramp_write_enable_mask & 0b010) {
+            gamma_ramp_entry.color_10_green = gamma_ramp_value.color_10_green;
+          }
+          if (gamma_ramp_write_enable_mask & 0b100) {
+            gamma_ramp_entry.color_10_red = gamma_ramp_value.color_10_red;
+          }
+        }
+        // TODO(Triang3l): Should this reset the component write index? If this
+        // increase is assumed to behave like a full DC_LUT_RW_INDEX write, it
+        // probably should. Currently this also calls WriteRegister for
+        // DC_LUT_RW_INDEX, which resets gamma_ramp_rw_component_ as well.
+        gamma_ramp_rw_component_ = 0;
+        reg::DC_LUT_RW_INDEX new_gamma_ramp_rw_index = gamma_ramp_rw_index;
+        ++new_gamma_ramp_rw_index.rw_index;
+        WriteRegister(
+            XE_GPU_REG_DC_LUT_RW_INDEX,
+            xe::memory::Reinterpret<uint32_t>(new_gamma_ramp_rw_index));
+        if (gamma_ramp_write_enable_mask) {
+          OnGammaRamp256EntryTableValueWritten();
+        }
+      } break;
+    }
+  }
+}
+void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+  // chrispy: rearrange check order, place set after checks
+
+  if (XE_LIKELY(index < RegisterFile::kRegisterCount)) {
+    register_file_->values[index] = value;
+
+    // quick pre-test
+    // todo: figure out just how unlikely this is. if very (it ought to be,
+    // theres a ton of registers other than these) make this predicate
+    // branchless and mark with unlikely, then make HandleSpecialRegisterWrite
+    // noinline yep, its very unlikely. these ORS here are meant to be bitwise
+    // ors, so that we do not do branching evaluation of the conditions (we will
+    // almost always take all of the branches)
+
+    unsigned expr = (index - XE_GPU_REG_SCRATCH_REG0 < 8) |
+                    (index == XE_GPU_REG_COHER_STATUS_HOST) |
+                    ((index - XE_GPU_REG_DC_LUT_RW_INDEX) <=
+                     (XE_GPU_REG_DC_LUT_30_COLOR - XE_GPU_REG_DC_LUT_RW_INDEX));
+    // chrispy: reordered for msvc branch probability (assumes if is taken and
+    // else is not)
+    if (XE_LIKELY(expr == 0)) {
+      XE_MSVC_REORDER_BARRIER();
+
+    } else {
+      HandleSpecialRegisterWrite(index, value);
+    }
+  } else {
+    XELOGW("CommandProcessor::WriteRegister index out of bounds: {}", index);
+    return;
+  }
+}
+void CommandProcessor::WriteRegistersFromMem(uint32_t start_index,
+                                             uint32_t* base,
+                                             uint32_t num_registers) {
+  for (uint32_t i = 0; i < num_registers; ++i) {
+    uint32_t data = xe::load_and_swap<uint32_t>(base + i);
+    this->WriteRegister(start_index + i, data);
+  }
+}
+
+void CommandProcessor::WriteRegisterRangeFromRing(xe::RingBuffer* ring,
+                                                  uint32_t base,
+                                                  uint32_t num_registers) {
+  for (uint32_t i = 0; i < num_registers; ++i) {
+    uint32_t data = ring->ReadAndSwap<uint32_t>();
+    WriteRegister(base + i, data);
+  }
+}
+
+void CommandProcessor::WriteALURangeFromRing(xe::RingBuffer* ring,
+                                             uint32_t base,
+                                             uint32_t num_times) {
+  WriteRegisterRangeFromRing(ring, base + 0x4000, num_times);
+}
+
+void CommandProcessor::WriteFetchRangeFromRing(xe::RingBuffer* ring,
+                                               uint32_t base,
+                                               uint32_t num_times) {
+  WriteRegisterRangeFromRing(ring, base + 0x4800, num_times);
+}
+
+void CommandProcessor::WriteBoolRangeFromRing(xe::RingBuffer* ring,
+                                              uint32_t base,
+                                              uint32_t num_times) {
+  WriteRegisterRangeFromRing(ring, base + 0x4900, num_times);
+}
+
+void CommandProcessor::WriteLoopRangeFromRing(xe::RingBuffer* ring,
+                                              uint32_t base,
+                                              uint32_t num_times) {
+  WriteRegisterRangeFromRing(ring, base + 0x4908, num_times);
+}
+
+void CommandProcessor::WriteREGISTERSRangeFromRing(xe::RingBuffer* ring,
+                                                   uint32_t base,
+                                                   uint32_t num_times) {
+  WriteRegisterRangeFromRing(ring, base + 0x2000, num_times);
+}
+
+void CommandProcessor::WriteALURangeFromMem(uint32_t start_index,
+                                            uint32_t* base,
+                                            uint32_t num_registers) {
+  WriteRegistersFromMem(start_index + 0x4000, base, num_registers);
+}
+
+void CommandProcessor::WriteFetchRangeFromMem(uint32_t start_index,
+                                              uint32_t* base,
+                                              uint32_t num_registers) {
+  WriteRegistersFromMem(start_index + 0x4800, base, num_registers);
+}
+
+void CommandProcessor::WriteBoolRangeFromMem(uint32_t start_index,
+                                             uint32_t* base,
+                                             uint32_t num_registers) {
+  WriteRegistersFromMem(start_index + 0x4900, base, num_registers);
+}
+
+void CommandProcessor::WriteLoopRangeFromMem(uint32_t start_index,
+                                             uint32_t* base,
+                                             uint32_t num_registers) {
+  WriteRegistersFromMem(start_index + 0x4908, base, num_registers);
+}
+
+void CommandProcessor::WriteREGISTERSRangeFromMem(uint32_t start_index,
+                                                  uint32_t* base,
+                                                  uint32_t num_registers) {
+  WriteRegistersFromMem(start_index + 0x2000, base, num_registers);
+}
+XE_NOINLINE
+void CommandProcessor::WriteOneRegisterFromRing(uint32_t base,
+                                                uint32_t num_times) {
+  for (uint32_t m = 0; m < num_times; m++) {
+    uint32_t reg_data = reader_.ReadAndSwap<uint32_t>();
+    uint32_t target_index = base;
+#if XE_PLATFORM_PS5
+    if (xps360_split_a_) {
+      Xps360FrontWrite(target_index, reg_data);  // XPS360 3i
+      continue;
+    }
+#endif
+    WriteRegister(target_index, reg_data);
+  }
+}
+void CommandProcessor::MakeCoherent() {
+  SCOPE_profile_cpu_f("gpu");
+
+  // Status host often has 0x01000000 or 0x03000000.
+  // This is likely toggling VC (vertex cache) or TC (texture cache).
+  // Or, it also has a direction in here maybe - there is probably
+  // some way to check for dest coherency (what all the COHER_DEST_BASE_*
+  // registers are for).
+  // Best docs I've found on this are here:
+  // https://web.archive.org/web/20160711162346/https://amd-dev.wpengine.netdna-cdn.com/wordpress/media/2013/10/R6xx_R7xx_3D.pdf
+  // https://cgit.freedesktop.org/xorg/driver/xf86-video-radeonhd/tree/src/r6xx_accel.c?id=3f8b6eccd9dba116cc4801e7f80ce21a879c67d2#n454
+
+  volatile uint32_t* regs_volatile = register_file_->values;
+  auto status_host = xe::memory::Reinterpret<reg::COHER_STATUS_HOST>(
+      uint32_t(regs_volatile[XE_GPU_REG_COHER_STATUS_HOST]));
+  uint32_t base_host = regs_volatile[XE_GPU_REG_COHER_BASE_HOST];
+  uint32_t size_host = regs_volatile[XE_GPU_REG_COHER_SIZE_HOST];
+
+  if (!status_host.status) {
+    return;
+  }
+
+  const char* action = "N/A";
+  if (status_host.vc_action_ena && status_host.tc_action_ena) {
+    action = "VC | TC";
+  } else if (status_host.tc_action_ena) {
+    action = "TC";
+  } else if (status_host.vc_action_ena) {
+    action = "VC";
+  }
+
+  // TODO(benvanik): notify resource cache of base->size and type.
+  XELOGGPU("Make {:08X} -> {:08X} ({}b) coherent, action = {}", base_host,
+           base_host + size_host, size_host, action);
+
+  // Mark coherent.
+  regs_volatile[XE_GPU_REG_COHER_STATUS_HOST] = 0;
+}
+
+void CommandProcessor::PrepareForWait() {
+  trace_writer_.Flush();
+  if (zpd_mode_ == ZPDMode::kStrict && zpd_awaited_report_count_) {
+    PrepareZPDForWait();
+  }
+  if (viz_pending_resolves_) {
+    PollCompletedSubmission();
+  }
+}
+
+void CommandProcessor::ReturnFromWait() {}
+
+void CommandProcessor::WriteTraceFrameScreenshot() {
+  if (trace_frame_file_path_.empty()) {
+    return;
+  }
+  std::filesystem::path png_path = trace_frame_file_path_;
+  png_path.replace_extension(".png");
+  trace_frame_file_path_.clear();
+
+  ui::Presenter* presenter =
+      graphics_system_ ? graphics_system_->presenter() : nullptr;
+  ui::RawImage image;
+  if (!presenter || !presenter->CaptureGuestOutput(image)) {
+    XELOGE("Failed to capture the guest output of the traced frame");
+    return;
+  }
+
+  auto file = std::ofstream(png_path, std::ios::binary);
+  if (!file.is_open()) {
+    XELOGE("Failed to open {} for the traced frame screenshot",
+           xe::strip_pii(xe::path_to_utf8(png_path)));
+    return;
+  }
+  if (!stbi_write_png_to_func(
+          [](void* context, void* data, int size) {
+            reinterpret_cast<std::ofstream*>(context)->write(
+                reinterpret_cast<const char*>(data), size);
+          },
+          &file, int(image.width), int(image.height), 4, image.data.data(),
+          int(image.stride))) {
+    XELOGE("Failed to write the traced frame screenshot to {}",
+           xe::strip_pii(xe::path_to_utf8(png_path)));
+    return;
+  }
+  XELOGI("Traced frame screenshot written to {}",
+         xe::strip_pii(xe::path_to_utf8(png_path)));
+}
+
+void CommandProcessor::InitializeTrace() {
+  // Write the initial register values, to be loaded directly into the
+  // RegisterFile since all registers, including those that may have side
+  // effects on setting, will be saved.
+  trace_writer_.WriteRegisters(
+      0, reinterpret_cast<const uint32_t*>(register_file_->values),
+      RegisterFile::kRegisterCount, false);
+
+  trace_writer_.WriteGammaRamp(gamma_ramp_256_entry_table(),
+                               gamma_ramp_pwl_rgb(), gamma_ramp_rw_component_);
+}
+
+void CommandProcessor::BeginVIZQuery(uint32_t id) {
+  if (active_segment_.viz.generation != kInvalidVIZGeneration) {
+    CloseQuerySegment();
+    active_segment_.viz = {};
+  }
+
+  VIZQuery& query = viz_queries_[id];
+
+  const uint64_t generation = query.generation + 1;
+  query = {};
+  query.generation = generation;
+  query.resolved = false;
+  query.active = true;
+}
+
+void CommandProcessor::EndVIZQuery(uint32_t id) {
+  VIZQuery& query = viz_queries_[id];
+
+  if (active_segment_.viz.id == id &&
+      active_segment_.viz.generation == query.generation) {
+    CloseQuerySegment();
+    active_segment_.viz = {};
+  }
+  query.active = false;
+
+  if (query.resolved) {
+    return;
+  }
+
+  if (!query.surveyed) {
+    // No survey draw ever reached the backend, a real not-visible.
+    query.resolved = true;
+    query.visible = false;
+  } else if (query.fallback || !query.pending_segments) {
+    // Fallbacks are visible, no matter what pending segments say.
+    query.resolved = true;
+    query.visible = query.fallback || query.accumulated_visible;
+  }
+}
+
+void CommandProcessor::OnVIZSurveyDraw(bool measured) {
+  const reg::PA_SC_VIZ_QUERY viz_query =
+      register_file_->Get<reg::PA_SC_VIZ_QUERY>();
+  if (!viz_query.viz_query_ena) {
+    return;
+  }
+  VIZQuery& query = viz_queries_[viz_query.viz_query_id];
+  if (!query.active) {
+    return;
+  }
+  query.surveyed = true;
+  if (measured && active_segment_.segment_active &&
+      active_segment_.viz.id == viz_query.viz_query_id &&
+      active_segment_.viz.generation == query.generation) {
+    return;
+  }
+  query.fallback = true;
+}
+
+void CommandProcessor::OnVIZQueryResolved(uint32_t id, uint64_t generation,
+                                          bool visible) {
+  if (viz_pending_resolves_) {
+    --viz_pending_resolves_;
+  }
+
+  VIZQuery& query = viz_queries_[id];
+  if (query.generation != generation) {
+    return;
+  }
+
+  if (query.pending_segments) {
+    --query.pending_segments;
+  }
+
+  query.accumulated_visible |= visible;
+  // Retire the answer once the query is closed and all segments have resolved.
+  if (!query.resolved && !query.active && !query.pending_segments) {
+    query.resolved = true;
+    query.visible = query.fallback || query.accumulated_visible;
+  }
+}
+
+void CommandProcessor::SyncVIZEnabled() {
+  if (viz_enabled_ == cvars::occlusion_query_viz) {
+    return;
+  }
+  viz_enabled_ = cvars::occlusion_query_viz;
+  if (active_segment_.viz.generation != kInvalidVIZGeneration) {
+    CloseQuerySegment();
+    active_segment_.viz = {};
+  }
+  viz_draw_predicate_ = {};
+  // Generations carry on, so resolves still in flight don't match anything.
+  for (VIZQuery& query : viz_queries_) {
+    const uint64_t generation = query.generation;
+    query = {};
+    query.generation = generation;
+  }
+}
+
+bool CommandProcessor::PrepareVIZDraw(uint32_t token) {
+  viz_draw_predicate_ = {};
+  SyncVIZEnabled();
+  if (!viz_enabled_ || !(token & 0x100)) {
+    return true;
+  }
+
+  const uint32_t id = token & 0x3F;
+  VIZQuery& query = viz_queries_[id];
+
+  if (!query.resolved) {
+    // Pick up resolves that already completed.
+    PumpQueryResolves();
+  }
+
+  if (!query.resolved && query.pending_segments) {
+    // The predicate stands in for the answer only while it covers the whole
+    // query, so not after a fallback or with a segment still open on the ID.
+    if (query.predicate_armed && !query.fallback &&
+        !(active_segment_.viz.generation != kInvalidVIZGeneration &&
+          active_segment_.viz.id == id)) {
+      viz_draw_predicate_.id = id;
+      viz_draw_predicate_.generation = query.generation;
+      // Don't wait on an open query.
+    } else if (!query.active) {
+      // Segments resolve in submission order, so the newest is the answer.
+      AwaitVIZQueryResolve(query.last_segment_end_submission);
+    }
+  }
+
+  const bool draw = viz_draw_predicate_.generation != kInvalidVIZGeneration ||
+                    !query.resolved || query.visible;
+  if (draw && viz_draw_predicate_.generation == kInvalidVIZGeneration) {
+    return true;
+  }
+
+  // Only culled or predicated draws pay for the memexport and copy checks.
+  // Any unanalyzed memexport shader might export.
+  const bool memexport_used_vertex =
+      active_vertex_shader_ && (!active_vertex_shader_->is_ucode_analyzed() ||
+                                active_vertex_shader_->memexport_eM_written());
+  const bool memexport_used_pixel =
+      active_pixel_shader_ && (!active_pixel_shader_->is_ucode_analyzed() ||
+                               active_pixel_shader_->memexport_eM_written());
+  if (!memexport_used_vertex && !memexport_used_pixel &&
+      register_file_->Get<reg::RB_MODECONTROL>().edram_mode !=
+          xenos::EdramMode::kCopy) {
+    return draw;
+  }
+
+  viz_draw_predicate_ = {};
+  return true;
+}
+
+// Only called by EVENT_WRITE_ZPD. This closes the report's segment since the
+// last event and queues its counter snapshot.
+void CommandProcessor::QueueZPDReport(uint32_t report_address) {
+  if (active_segment_.report) {
+    CloseQuerySegment();
+  }
+
+  ZPDReport& report = zpd_current_report_;
+  report.address = report_address;
+  if (zpd_mode_ == ZPDMode::kStrict) {
+    // See EVENT_WRITE_ZPD for additional information on the pending sentinel.
+    const uint32_t kPendingSentinel = xe::byte_swap(0xFFFFFEEDu);
+    const auto* guest =
+        memory_->TranslatePhysical<xenos::xe_gpu_depth_sample_counts*>(
+            report_address);
+    report.awaited = guest->ZPass_A == kPendingSentinel ||
+                     guest->ZFail_A == kPendingSentinel;
+  } else {
+    // Fast modes write a guess now and correct it when the real delta lands.
+    // Unknown still means visible. Replaying the last real delta for the same
+    // report is usually a better guess than one fake sample. fast-alt is the
+    // same as fast, but can replay zeroes, which often improves correctness
+    // (545107FC, 454108D4, 4D5307D2), but stale zeroes tend to break occlusion
+    // culling tests, resulting in popping primitives (4D5308AB, 4D530805).
+    auto cache_it = fast_zpd_report_cached_deltas_.find(report_address);
+    if (cache_it != fast_zpd_report_cached_deltas_.end() &&
+        (cache_it->second.z_pass || zpd_mode_ == ZPDMode::kFastAlt)) {
+      report.speculative_delta = cache_it->second;
+    } else {
+      report.speculative_delta = XenosZPDReport::FromNativeQuery(1);
+    }
+    zpd_speculative_sample_counter_ += report.speculative_delta;
+    report.speculative_value = zpd_speculative_sample_counter_;
+    report.speculative = true;
+    WriteZPDReport(report_address, report.speculative_value);
+  }
+  zpd_awaited_report_count_ += report.awaited;
+  zpd_reports_.push_back(report);
+  zpd_stats_.reports_queued++;
+
+  // The next report's segment opens at its first draw.
+  // Report runs without draws between them never use any pool slots.
+  zpd_current_report_ = {};
+  zpd_current_report_.handle = zpd_next_report_handle_++;
+  active_segment_.segment_pending_begin = true;
+}
+
+void CommandProcessor::OpenQuerySegment(bool can_close_submission) {
+  ActiveQuerySegment& segment = active_segment_;
+  if (segment.segment_active || query_segment_opening_ || !CanOpenQuery()) {
+    return;
+  }
+  const bool report = zpd_current_report_.handle != kInvalidReportHandle &&
+                      segment.segment_pending_begin && !segment.survey;
+  const bool viz = segment.viz.generation != kInvalidVIZGeneration;
+  if (!report && !viz) {
+    return;
+  }
+
+  EnsureQueryResources();
+  if (!IsQueryPoolReady()) {
+    if (viz) {
+      viz_queries_[segment.viz.id].fallback = true;
+    }
+    if (report) {
+      // Fall back to fake results for the rest of the session.
+      zpd_stats_.failed++;
+      zpd_force_fake_fallback_ = true;
+      zpd_current_report_ = {};
+      segment = {};
+    } else {
+      segment.viz = {};
+    }
+    return;
+  }
+
+  // Frees any slots from completed submissions before asking for new ones.
+  PumpQueryResolves();
+
+  segment.report = report;
+  query_segment_opening_ = true;
+  QueryOpenResult result = OpenQuery(can_close_submission);
+  query_segment_opening_ = false;
+  if (result == QueryOpenResult::kPoolExhausted) {
+    zpd_stats_.pool_exhausted++;
+  }
+  if (result == QueryOpenResult::kPoolExhausted &&
+      zpd_mode_ != ZPDMode::kStrict) {
+    // Fast modes favor forward progress over accuracy. Report at least one
+    // passing sample instead of waiting for a slot to become available.
+    if (report) {
+      zpd_current_report_.delta.z_pass =
+          std::max<uint64_t>(zpd_current_report_.delta.z_pass, 1);
+      segment.segment_pending_begin = false;
+    }
+    if (viz) {
+      viz_queries_[segment.viz.id].fallback = true;
+    }
+    segment.report = false;
+    segment.viz = {};
+    return;
+  }
+  if (result != QueryOpenResult::kOpened) {
+    segment.report = false;
+    if (result != QueryOpenResult::kDeferred) {
+      zpd_stats_.failed++;
+      if (viz) {
+        viz_queries_[segment.viz.id].fallback = true;
+        segment.viz = {};
+      }
+    }
+    // A deferred segment opens at the next opportunity with these consumers.
+    return;
+  }
+  segment.segment_active = true;
+  if (report) {
+    segment.segment_pending_begin = false;
+  }
+  zpd_stats_.segments_begun++;
+}
+
+// Closes the active host segment without ending the report.
+// BeginQuery/EndQuery can't cross D3D12 command list or Vulkan render pass
+// boundaries. The result accumulates across all pieces.
+void CommandProcessor::CloseQuerySegment() {
+  ActiveQuerySegment& segment = active_segment_;
+  if (!segment.segment_active) {
+    return;
+  }
+  uint64_t submission = 0;
+  const bool closed = CloseQuery(
+      segment.report ? zpd_current_report_.handle : kInvalidReportHandle,
+      segment.viz, submission);
+  if (closed) {
+    zpd_stats_.segments_ended++;
+  } else {
+    zpd_stats_.failed++;
+  }
+  if (segment.report && closed) {
+    zpd_current_report_.pending_segments++;
+    zpd_current_report_.last_segment_end_submission = submission;
+  }
+  if (segment.viz.generation != kInvalidVIZGeneration) {
+    VIZQuery& query = viz_queries_[segment.viz.id];
+    if (closed) {
+      ++query.pending_segments;
+      query.last_segment_end_submission = submission;
+      ++viz_pending_resolves_;
+    } else {
+      // The segment is lost but its draws ran, so the query stays visible.
+      query.fallback = true;
+    }
+  }
+  // The report resumes at the next opportunity if this segment counted for
+  // it, or if it was still waiting for one around a survey.
+  const bool pending_begin = segment.report || segment.segment_pending_begin;
+  segment = {};
+  segment.segment_pending_begin = pending_begin;
+}
+
+void CommandProcessor::UpdateQuerySegment(uint32_t scale_area, bool count_total,
+                                          bool survey) {
+  ActiveQuerySegment& segment = active_segment_;
+  const reg::PA_SC_VIZ_QUERY viz_query =
+      register_file_->Get<reg::PA_SC_VIZ_QUERY>();
+  const VIZQuery& viz_active = viz_queries_[viz_query.viz_query_id];
+  const bool viz = cvars::occlusion_query_viz && viz_query.viz_query_ena &&
+                   viz_active.active;
+  // Surveys are killed after hi-Z on hardware, so no report counts them.
+  const bool report = !survey && segment.report_measuring();
+  if (!segment.report && !report && !viz) {
+    return;
+  }
+  count_total &= report;
+
+  // Close the segment and start a fresh one for this draw when the draw scale
+  // or hybrid Total counting changed in the middle of a report, when a report
+  // would share a segment with surveys, or when a new ID would inherit earlier
+  // draws. Later draws without the ID only err towards visible.
+  if (segment.segment_active &&
+      ((segment.report &&
+        ((segment.scale_area && segment.scale_area != scale_area) ||
+         segment.count_total != count_total)) ||
+       segment.report != report ||
+       (viz && !(segment.viz.id == viz_query.viz_query_id &&
+                 segment.viz.generation == viz_active.generation)))) {
+    CloseQuerySegment();
+  }
+
+  segment.scale_area = scale_area;
+  segment.count_total = count_total;
+
+  if (segment.segment_active) {
+    return;
+  }
+  segment.survey = survey;
+  segment.viz = {};
+  if (viz) {
+    segment.viz.id = viz_query.viz_query_id;
+    segment.viz.generation = viz_active.generation;
+  }
+  OpenQuerySegment(false);
+}
+
+void CommandProcessor::OnZPDQueryResolved(ReportHandle report_handle,
+                                          const XenosZPDReport& raw_counts,
+                                          uint32_t scale_area) {
+  ZPDReport* report = FindZPDReport(report_handle);
+  if (!report) {
+    return;
+  }
+  assert_true(report->pending_segments);
+  --report->pending_segments;
+  report->delta += raw_counts.Normalized(scale_area);
+}
+
+CommandProcessor::ZPDReport* CommandProcessor::FindZPDReport(
+    ReportHandle report_handle) {
+  if (report_handle == kInvalidReportHandle) {
+    return nullptr;
+  }
+  if (zpd_current_report_.handle == report_handle) {
+    return &zpd_current_report_;
+  }
+  if (!zpd_reports_.empty() && report_handle >= zpd_reports_.front().handle) {
+    size_t index = size_t(report_handle - zpd_reports_.front().handle);
+    if (index < zpd_reports_.size()) {
+      assert_true(zpd_reports_[index].handle == report_handle);
+      return &zpd_reports_[index];
+    }
+  }
+  return nullptr;
+}
+
+void CommandProcessor::PrepareZPDForWait() {
+  ReportHandle awaited_handle = kInvalidReportHandle;
+  for (const ZPDReport& report : zpd_reports_) {
+    if (report.awaited) {
+      awaited_handle = report.handle;
+      break;
+    }
+  }
+  if (awaited_handle == kInvalidReportHandle) {
+    return;
+  }
+
+  PollCompletedSubmission();
+  PumpPendingRetire();
+
+  // Draw-less queries still can't be written until the reports ahead resolve.
+  ZPDReport* wait_report = FindZPDReport(awaited_handle);
+  if (wait_report && !wait_report->pending_segments &&
+      zpd_reports_.front().pending_segments) {
+    wait_report = &zpd_reports_.front();
+  }
+  if (!wait_report || !wait_report->pending_segments) {
+    return;
+  }
+  if (AwaitQueryResolve(wait_report->handle,
+                        wait_report->last_segment_end_submission)) {
+    PumpPendingRetire();
+    return;
+  }
+
+  uint64_t now_ms = Clock::QueryHostUptimeMillis();
+  if (!zpd_pending_retire_start_ms_) {
+    zpd_pending_retire_start_ms_ = now_ms;
+    return;
+  }
+  if (now_ms - zpd_pending_retire_start_ms_ < kStrictZPDRetireDeadlineMs) {
+    return;
+  }
+
+  ZPDReport& front = zpd_reports_.front();
+  // Keep what resolved, with a floor of one so culling doesn't flash occluded.
+  front.delta.z_pass = std::max<uint64_t>(front.delta.z_pass, 1);
+  front.pending_segments = 0;
+  zpd_stats_.retires_abandoned++;
+  PumpPendingRetire();
+}
+
+void CommandProcessor::PumpPendingRetire() {
+  bool rebase_needed = false;
+  while (!zpd_reports_.empty()) {
+    ZPDReport& front = zpd_reports_.front();
+    if (front.pending_segments) {
+      if (zpd_mode_ == ZPDMode::kStrict) {
+        break;
+      }
+      // A stuck front report would block everything behind it.
+      uint64_t now_ms = Clock::QueryHostUptimeMillis();
+      if (!zpd_pending_retire_start_ms_) {
+        zpd_pending_retire_start_ms_ = now_ms;
+        break;
+      }
+      if (now_ms - zpd_pending_retire_start_ms_ < kFastZPDRetireDeadlineMs) {
+        break;
+      }
+      front.delta.z_pass = std::max<uint64_t>(front.delta.z_pass, 1);
+      front.pending_segments = 0;
+      zpd_stats_.retires_abandoned++;
+    }
+    zpd_pending_retire_start_ms_ = 0;
+
+    if (front.xps360_unmeasured) {  // XPS360 6j zpd retire
+      auto xps360_last = fast_zpd_report_cached_deltas_.find(front.address);
+      if (xps360_last != fast_zpd_report_cached_deltas_.end() &&
+          xps360_last->second.z_pass > front.delta.z_pass) {
+        front.delta = xps360_last->second;
+      }
+      front.delta.z_pass = std::max<uint64_t>(front.delta.z_pass, 1);
+    }
+    zpd_sample_counter_ += front.delta;
+    if (front.speculative) {
+      if (fast_zpd_report_cached_deltas_.size() >= kFastZPDCacheMaxEntries &&
+          !fast_zpd_report_cached_deltas_.count(front.address)) {
+        fast_zpd_report_cached_deltas_.clear();
+      }
+      fast_zpd_report_cached_deltas_[front.address] = front.delta;
+    }
+    if (!front.speculative) {
+      WriteZPDReport(front.address, zpd_sample_counter_);
+    } else if (front.speculative_value != zpd_sample_counter_) {
+      WriteZPDReport(front.address, zpd_sample_counter_);
+      zpd_stats_.speculative_corrections++;
+      rebase_needed = true;
+    }
+    if (front.awaited) {
+      assert_true(zpd_awaited_report_count_);
+      --zpd_awaited_report_count_;
+    }
+    zpd_reports_.pop_front();
+    zpd_stats_.reports_retired++;
+  }
+
+  if (rebase_needed) {
+    XenosZPDReport running = zpd_sample_counter_;
+    for (ZPDReport& report : zpd_reports_) {
+      assert_true(report.speculative);
+      running += report.speculative_delta;
+      if (report.speculative_value != running) {
+        WriteZPDReport(report.address, running);
+        report.speculative_value = running;
+      }
+    }
+    zpd_speculative_sample_counter_ = running;
+  } else if (zpd_reports_.empty()) {
+    zpd_speculative_sample_counter_ = zpd_sample_counter_;
+  }
+}
+
+#define COMMAND_PROCESSOR CommandProcessor
+#include "pm4_command_processor_implement.h"
+}  // namespace gpu
+}  // namespace xe
