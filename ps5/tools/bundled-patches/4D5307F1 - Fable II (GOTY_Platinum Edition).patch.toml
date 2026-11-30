@@ -1,0 +1,179 @@
+title_name = "Fable II" # 2, GOTY (Game Of The Year)/Platinum Edition
+title_id = "4D5307F1" # MS-2033
+hash = "4145F96D2DEE2AB5" # default.xex
+#media_id = [
+#    "1D1F480C", # Disc (Germany):     https://redump.info/disc/61715
+#    "51F48E54", # Disc (Italy):       https://redump.info/disc/62006
+#    "716F0A0D", # Disc (USA, Europe): https://redump.info/disc/20202
+#    "772E8EE8", # Disc (Spain):       https://redump.info/disc/20232
+#]
+
+[[patch]]
+    name = "60 FPS"
+    author = "Margen67"
+    is_enabled = false
+
+    [[patch.be8]]
+        address = 0x82b9c8eb
+        value = 0x01
+
+[[patch]]
+    name = "1280x720 Resolution"
+    desc = "Original resolution is 1120x720."
+    author = "Margen67"
+    is_enabled = false
+
+    [[patch.be16]]
+        address = 0x8238df5a
+        value = 0x0500
+
+[[patch]]
+    name = "1920x1080 Resolution"
+    desc = "Requires extended edram_tile_count. Don't combine with any of the aspect ratio or resolution patches."
+    author = "boma"
+    is_enabled = false
+
+    [[patch.be64]]
+        address = 0x82a14d34 # Display
+        value = 0x3940078039200438 # li r10 0x500 / li r9 0x2d0 --> 0x780 / 0x438.
+    [[patch.be32]]
+        address = 0x8238df4c # Scene height
+        value = 0x39400438 # li r10 0x2d0 --> 0x438.
+    [[patch.be32]]
+        address = 0x8238df58 # Scene width
+        value = 0x39600780 # li r11 0x460 --> 0x780.
+    [[patch.be32]]
+        address = 0x8238df60
+        value = 0x39600780 # li r11 0x3c0 --> 0x780.
+    [[patch.be32]]
+        address = 0x8328c310 # Menu target
+        value = 0x39400438 # li r10 0x2d0 --> 0x438.
+    [[patch.be32]]
+        address = 0x8328c324
+        value = 0x39600780 # li r11 0x500 --> 0x780.
+    [[patch.be64]]
+        address = 0x8328c340 # Menu rect
+        value = 0x3940078039200438 # li r10 0x500 / li r9 0x2d0 --> 0x780 / 0x438.
+    [[patch.be64]]
+        address = 0x8328c3d0 # 2x target
+        value = 0x3960078039400438 # li r11 0x500 / li r10 0x2d0 --> 0x780 / 0x438.
+    [[patch.be32]]
+        address = 0x8328c3e4 # Color and depth fit without splitting the frame.
+        value = 0x39400001 # li r10 2 --> 1.
+    [[patch.be16]]
+        address = 0x8328c3fe # First tile
+        value = 0x0780 # li r10 0x500 --> 0x780
+    [[patch.be16]]
+        address = 0x8328c40a
+        value = 0x0438 # li r11 0x200 --> 0x438
+    [[patch.be8]]
+        address = 0x8328c433 # No tiled one-pass Z pass for this preset.
+        value = 0x00 # li r9 1 --> 0.
+    [[patch.be16]]
+        address = 0x82294fbe # Depth wrapper, for accepting the 3264 tile 2x surface.
+        value = 0x1000 # cmplwi cr6 r3 0x800 --> 0x1000
+    [[patch.be16]]
+        address = 0x821f4e56 # CreateSurface
+        value = 0x1000 # cmplwi cr6 r29 0x800 --> 0x1000
+
+[[patch]]
+    name = "Disable MSAA (Multi-Sample Anti-Aliasing)"
+    author = "Margen67"
+    is_enabled = false
+
+    [[patch.be8]]
+        address = 0x8238df3f
+        value = 0x01
+
+[[patch]]
+    name = "Disable Texture Morphing"
+    desc = "Workaround for the dog's & the hero's broken textures. Makeup is still bugged. Can make morphs look strange."
+    author = "Guy"
+    is_enabled = false
+
+    [[patch.be16]]
+        address = 0x8220ef10
+        value = 0x4280
+
+[[patch]]
+    name = "High Tick Rate"
+    desc = "Doubles tickrate to 30hz. Vastly improves in-game UI framerate. Improves input delay. Minor side effects."
+    author = "Guy"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x8233aeb4
+        value = 0x60000000
+    [[patch.be8]]
+        address = 0x83319511
+        value = 0x3e
+
+[[patch]]
+    name = "Unlock Website Items"
+    desc = "Unlocks the Guild chest containing the items that were obtainable from the Fable 2 website."
+    author = "Guy"
+    is_enabled = false
+
+    [[patch.be8]]
+        address = 0x8256e4e3
+        value = 0x01
+    [[patch.be32]]
+        address = 0x8256e4b8
+        value = 0x42800028
+
+[[patch]]
+    name = "Unlock Collectors Edition Content"
+    desc = "Unlocks Hal's items in the Guild chest, and enables the Hall of the Dead dungeon."
+    author = "Guy"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x824b366c
+        value = 0x39200001
+
+[[patch]]
+    name = "21:9 Widescreen"
+    author = "Pepper"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x8209fdf4
+        value = 0x3fe38e39
+    [[patch.be32]]
+        address = 0x8209fe7c
+        value = 0x4017b426
+
+[[patch]]
+    name = "32:9 Ultrawidescreen"
+    author = "Pepper"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x8209fdf4
+        value = 0x4017b426
+    [[patch.be32]]
+        address = 0x8209fe7c
+        value = 0x40638e39
+
+[[patch]]
+    name = "Higher HF Tick Rate"
+    desc = "Doubles HF to 60 Hz. Use with Guy's High Tick Rate (30 Hz LF) to keep a 2:1 HF:LF ratio."
+    author = "Ultra"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x8233ae98
+        value = 0x60000000
+    [[patch.be8]]
+        address = 0x83319519
+        value = 0x4e
+
+[[patch]]
+    name = "High Tick Rate Stairs & Ledge Fix"
+    desc = "Caps hkpCharacterProxy::integrate to 1 substep so 30 Hz LF does not wedge on stairs and ledges."
+    author = "Ultra"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x82e41f54
+        value = 0x39600001

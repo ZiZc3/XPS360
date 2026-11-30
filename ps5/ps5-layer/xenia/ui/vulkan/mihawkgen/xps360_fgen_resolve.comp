@@ -1,0 +1,159 @@
+#version 450
+// XPS360 fgen: what is shown of MihawkGen's frame.
+//  mode 0: on an 8x8 grid: the pixels that changed a lot between the two real
+//          frames (scene cut test); fgpol: also how much moves, and where the
+//          picture mode 1 would show (MihawkGen's after the static / de-ghost
+//          fixes) matches neither real frame (a ghost or a smear: further
+//          from both than 0.4 of their difference and over 16/255) - the
+//          confidence of the whole frame. Runs after mode 2;
+//  mode 2: per 16x16 tile, how much of it MihawkGen only cross-faded (the
+//          generated pixel is the plain average of two real pixels that
+//          differ: a ghost - Halo 4's swaying HUD text and markers);
+//  mode 4: (one thread, fgpol) the frame's verdict: MihawkGen's frame, or -
+//          where too much of it failed (fast camera turns) - the previous real
+//          frame again (an even 30 for that moment, no smears); once it falls
+//          back it stays back for a few frames (no flicker between the two);
+//  mode 1: the picture: over a scene cut the next real frame; a fallback
+//          frame the previous real frame; static pixels (3x3 unchanged: HUD,
+//          menus) from the real frame; ghosting tiles (feathered between tile
+//          centres) from the real frame; the rest MihawkGen's.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D prev_frame;
+layout(set = 0, binding = 1) uniform sampler2D next_frame;
+layout(set = 0, binding = 2) uniform sampler2D generated;
+layout(set = 0, binding = 3, rgba8) uniform writeonly image2D shown;
+layout(set = 0, binding = 4, std430) buffer Count {
+  uint changed;
+  uint moving;
+  uint failed;
+  uint diff_sum;
+  uint verdict;  // mode 4: 1 = fall back to the previous real frame
+  uint pad0;
+  uint pad1;
+  uint pad2;
+  float tile[];
+} count;
+// Kept between frames (fgpol): fallback frames still to go, and totals.
+layout(set = 0, binding = 5, std430) buffer State {
+  uint hold;
+  uint fallbacks;
+  uint frames;
+  uint pad;
+} state;
+layout(push_constant) uniform P {
+  ivec2 size;
+  uint mode;
+  uint grid_total;
+  float static_lo;
+  float static_hi;
+  float cut_fraction;
+  uint static_on;
+  ivec2 tiles;
+  uint deghost_on;
+  uint safe_on;  // fgpol: the confidence fallback (0 off, 1, 2 strict)
+} p;
+float ghost_at(ivec2 q) {
+  vec3 a = texelFetch(prev_frame, q, 0).rgb;
+  vec3 b = texelFetch(next_frame, q, 0).rgb;
+  vec3 g = texelFetch(generated, q, 0).rgb;
+  vec3 d = abs(a - b);
+  float dpn = max(d.r, max(d.g, d.b));
+  vec3 e = abs(g - 0.5 * (a + b));
+  float be = max(e.r, max(e.g, e.b));
+  return smoothstep(0.06, 0.14, dpn) * (1.0 - smoothstep(0.25, 0.45, be / max(dpn, 1e-4)));
+}
+float tile_weight(ivec2 t) {
+  t = clamp(t, ivec2(0), p.tiles - 1);
+  return smoothstep(0.04, 0.12, count.tile[t.y * p.tiles.x + t.x]);
+}
+float maxc(vec3 v) { return max(v.r, max(v.g, v.b)); }
+// What mode 1 shows of MihawkGen's frame at xy (n: the next real frame there).
+vec3 resolved(ivec2 xy, vec3 n) {
+  vec3 o = texelFetch(generated, xy, 0).rgb;
+  if (p.static_on != 0u) {
+    float m = 0.0;
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        ivec2 s = clamp(xy + ivec2(dx, dy), ivec2(0), p.size - 1);
+        vec3 d = abs(texelFetch(prev_frame, s, 0).rgb - texelFetch(next_frame, s, 0).rgb);
+        m = max(m, max(d.r, max(d.g, d.b)));
+      }
+    }
+    o = mix(n, o, smoothstep(p.static_lo, p.static_hi, m));
+  }
+  if (p.deghost_on != 0u) {
+    vec2 f = (vec2(xy) + 0.5) / 16.0 - 0.5;
+    ivec2 i0 = ivec2(floor(f));
+    vec2 w = f - vec2(i0);
+    float m = mix(mix(tile_weight(i0), tile_weight(i0 + ivec2(1, 0)), w.x),
+                  mix(tile_weight(i0 + ivec2(0, 1)), tile_weight(i0 + ivec2(1, 1)), w.x), w.y);
+    o = mix(o, n, m);
+  }
+  return o;
+}
+void main() {
+  ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+  if (p.mode == 0u) {
+    ivec2 q = xy * 8 + 4;
+    if (q.x >= p.size.x || q.y >= p.size.y) return;
+    vec3 a = texelFetch(prev_frame, q, 0).rgb;
+    vec3 b = texelFetch(next_frame, q, 0).rgb;
+    vec3 d = abs(a - b);
+    if (d.r + d.g + d.b > 0.36) atomicAdd(count.changed, 1u);
+    float dab = maxc(d);
+    atomicAdd(count.diff_sum, uint(dab * 255.0 + 0.5));
+    if (dab > 24.0 / 255.0) atomicAdd(count.moving, 1u);
+    vec3 g = resolved(q, b);
+    float m = min(maxc(abs(g - a)), maxc(abs(g - b)));
+    if (m > 0.4 * dab && m > 16.0 / 255.0) atomicAdd(count.failed, 1u);
+    return;
+  }
+  if (p.mode == 4u) {
+    if (xy.x != 0 || xy.y != 0) return;
+    // Failed area (share of the whole frame) and mean change, from the grid.
+    float n = float(max(p.grid_total, 1u));
+    float bad = float(count.failed) / n;
+    float motion = float(count.diff_sum) / n;  // 0..255
+    // Level 1: only bad failures (fast turns: Halo 4's smears); level 2:
+    // also the ghost halos round walking people (Fable II's crowds).
+    bool fail = (p.safe_on == 1u && bad > 0.020) ||
+                (p.safe_on >= 2u && bad > 0.006);
+    uint hold = state.hold;
+    if (fail) hold = 4u;  // this frame and the next 3 generated ones
+    uint v = hold > 0u ? 1u : 0u;
+    if (hold > 0u) hold -= 1u;
+    state.hold = hold;
+    count.verdict = v;
+    state.fallbacks += v;
+    state.frames += 1u;
+    return;
+  }
+  if (p.mode == 2u) {
+    if (xy.x >= p.tiles.x || xy.y >= p.tiles.y) return;
+    float s = 0.0;
+    float n = 0.0;
+    for (int y = 0; y < 16; ++y) {
+      for (int x = 0; x < 16; ++x) {
+        ivec2 q = xy * 16 + ivec2(x, y);
+        if (q.x < p.size.x && q.y < p.size.y) {
+          s += ghost_at(q);
+          n += 1.0;
+        }
+      }
+    }
+    count.tile[xy.y * p.tiles.x + xy.x] = n > 0.0 ? s / n : 0.0;
+    return;
+  }
+  if (xy.x >= p.size.x || xy.y >= p.size.y) return;
+  vec3 n = texelFetch(next_frame, xy, 0).rgb;
+  if (float(count.changed) > p.cut_fraction * float(p.grid_total)) {
+    imageStore(shown, xy, vec4(n, 1.0));
+    return;
+  }
+  if (count.verdict != 0u) {
+    imageStore(shown, xy, vec4(texelFetch(prev_frame, xy, 0).rgb, 1.0));
+    return;
+  }
+  vec3 o = resolved(xy, n);
+  imageStore(shown, xy, vec4(o, 1.0));
+}

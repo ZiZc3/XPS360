@@ -1,0 +1,18 @@
+﻿XPS360 bundled game patches
+===========================
+
+Every *.patch.toml here is compiled into the app (tools/patch_src_ps5.py "gfx"
+copies them to src/build/data_repos/game-patches/patches; Edge's
+xe_embed_compressed_bundle packs them at cmake configure time).
+
+- 505 files from xenia-canary/game-patches (https://github.com/xenia-canary/game-patches),
+  commit 89b08eee7515cbcd6b37d476c806df0beb8bb2d1 (2026-11-23), unchanged.
+  The repository has no licence file; each patch credits its own authors
+  (the "author" line). Xenia Edge and Xenia Canary ship the same files with
+  their builds (xenia-build.py "fetch data repos"; Canary's game-patches.7z).
+  All patches are is_enabled = false upstream; XPS360 never edits them: a
+  game's choices live in its own toml (ps5_game_patches, Game Options > Patches).
+- 545408B8 - Grand Theft Auto San Andreas.patch.toml is XPS360's own (60 FPS,
+  turned on by the built-in fix list, xps360_gamefix.h).
+
+Refresh: copy the repo's patches/*.patch.toml over these, keep the GTA SA file.

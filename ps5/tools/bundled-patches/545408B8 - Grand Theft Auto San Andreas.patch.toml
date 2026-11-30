@@ -1,0 +1,24 @@
+title_name = "Grand Theft Auto: San Andreas"
+title_id = "545408B8" # TT-2232
+hash = "28EFB24E3BE31093" # default.xex
+
+[[patch]]
+    name = "60 FPS"
+    desc = "Presents every vblank instead of every 2nd one (60 FPS instead of 30). CTimer already uses real frame time, so game speed stays normal."
+    author = "XPS360"
+    is_enabled = false
+
+    # D3DPRESENT_PARAMETERS.PresentationInterval before Direct3D_CreateDevice: 2 -> 1
+    [[patch.be32]]
+        address = 0x82694f58
+        value = 0x38a00001 # li r5, 1 (was li r5, 2)
+
+    # RsGlobal.frameLimit (RsInitialise): 30 -> 60
+    [[patch.be32]]
+        address = 0x824c77b8
+        value = 0x3940003c # li r10, 60 (was li r10, 30)
+
+    # RsGlobal.frameLimit (game start state): 30 -> 60
+    [[patch.be32]]
+        address = 0x8262c844
+        value = 0x3960003c # li r11, 60 (was li r11, 30)

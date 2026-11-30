@@ -1,0 +1,16 @@
+title_name = "Halo: Reach"
+title_id = "4D53085B" # MS-2139
+hash = "17887E84979FCCC7" # default.xex
+
+[[patch]]
+    name = "Campaign Start Fix"
+    desc = "START SOLO CAMPAIGN on the title screen no longer stays on a black screen. The render thread restarted the loading-screen sound fade every frame, which undid the main thread's 'fade done' that the campaign start waits for."
+    author = "XPS360"
+    is_enabled = false
+
+    # Loading-screen sound (render thread, 820BB038): restart the fade only
+    # while it is neither running (byte 0x4aad) nor fading out at the main
+    # thread's request (byte 0x4aac) - both bytes as one halfword.
+    [[patch.be32]]
+        address = 0x820bb0b8
+        value = 0xa12a4aac # lhz r9, 0x4aac(r10) (was lbz r9, 0x4aad(r10))
