@@ -2,7 +2,8 @@
 
 **Developer: AZiZ**
 
-XPS360 is an Xbox 360 emulator for PS5, built on Xenia Edge.
+XPS360 is an Xbox 360 emulator for PS5, built on Xenia Edge. The same list is in the
+app: Settings > About (new launcher, `ps5_launcher_v2`).
 
 | Project | Licence | What XPS360 uses it for |
 |---|---|---|
@@ -17,6 +18,10 @@ XPS360 is an Xbox 360 emulator for PS5, built on Xenia Edge.
 | ProsperoEden (BlackBearReloaded) | GPL-3.0-or-later | DualSense HD haptics (dashboard ticks and games' rumble on the pad's vibration audio port), via XPSemu's haptics_ps5.c |
 | MihawkGen (PS5_MihawkGen, Mihawk) | GPL-3.0-or-later | frame generation: a game at a steady 30 fps shown at 60 (neural interpolator, colour only, weights compiled in), via XPSemu; source and licence in `src/xenia/ui/vulkan/mihawkgen/` |
 | PS5SX2 (Swordpdf) | GPL-3.0 | PS5 trophy notifications (Settings > Launcher > Achievement style: PS5 trophies): the system-notification relay payload (`tools/notify/xps360_notify.c`, from `ps5/coreorbis/notify-relay/notify_relay.c`), the toast's JSON layout, sound ids and pacing (`xui360/notify.cc`, from `ProsperoNotify.cpp`). The trophy tier pictures and sounds are the console's own, read on the console, never copied into the app |
+| PS5SX2 (Swordpdf) | GPL-3.0-or-later | frame generation: the FSR 3 and Lossless Scaling ports (Settings > Display / Game Options / the Guide > Frame generation); adapted from PS5SX2's `ps5/coreorbis/orbis-shims/ps5_framegen.*` and `orbis-shims/lsfg/` into `src/xenia/ui/vulkan/fsr3fg/` and `src/xenia/ui/vulkan/lsfg/` |
+| Eden emulator | GPL-3.0-or-later | Lossless Scaling frame generation's Vulkan passes (Eden's frame_gen / lsfg_* port), via PS5SX2; `src/xenia/ui/vulkan/lsfg/` |
+| lsfg-vk | GPL-3.0-or-later | Lossless Scaling frame generation on Vulkan (via Eden and PS5SX2). The shaders are read from the player's own Lossless.dll (/data/xps360/lossless); nothing of Lossless Scaling ships with XPS360 |
+| AMD FidelityFX SDK 2.3.0 (FSR 3) | MIT | FSR 3 frame interpolation's optical flow and interpolation shaders (SPIR-V, via Swordpdf's ps5-framegen / PS5SX2); licence in `src/xenia/ui/vulkan/fsr3fg/framegen/LICENSE.txt` |
 | OrthoDad38 NXE launcher | MIT | cover-flow ideas |
 | msdf-atlas-gen (Viktor Chlumsky) | MIT | font atlas baking (build tool, not shipped) |
 | Mbed TLS | Apache-2.0 | HTTPS for the System Update download |
@@ -27,6 +32,7 @@ XPS360 is an Xbox 360 emulator for PS5, built on Xenia Edge.
 | AMD FidelityFX CAS / FSR 1 | MIT | CAS sharpening of the game's picture (our own code of ffx_cas.h's no-scaling path, via XPSemu's swapchain.c) and FSR 1 upscaling (EASU + RCAS, Xenia's presenter) |
 | SMAA (Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez) | MIT | SMAA 1x anti-aliasing, as ported to XPSemu; SMAA.hlsl + area / search textures from iryoku/smaa 71c806a in `src/xenia/gpu/shaders/xps360_smaa.hlsli` and `src/xenia/gpu/vulkan/xps360_smaa_*.h` |
 | NVIDIA FXAA 3.11 (Timothy Lottes) | BSD 3-Clause | FXAA anti-aliasing (Xenia's pass, tuned as XPSemu's: edges only); `third_party/fxaa` |
+| NVIDIA Image Scaling SDK v1.0.3 | MIT | NVIDIA NIS upscaling (NVScaler + NVSharpen, Settings > Display > Upscaling); `src/xenia/ui/vulkan/nis/`, licence in `src/xenia/ui/vulkan/nis/LICENSE.txt` |
 | Vulkan Memory Allocator (AMD) | MIT | GPU memory |
 | glslang / SPIRV-Tools / SPIRV-Headers (Khronos) | BSD-3 / Apache-2.0 | shader translation |
 | Dear ImGui | MIT | debug panels and the classic launcher |
