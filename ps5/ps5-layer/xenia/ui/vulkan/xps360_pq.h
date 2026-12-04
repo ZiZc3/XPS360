@@ -10,7 +10,9 @@
  * Order on the game's frame, at its own size, before the in-game overlay     *
  * (Guide, keyboard, toast) is drawn on it: the game's gamma ramp -> FXAA or  *
  * SMAA -> CAS -> brightness. Then the presenter scales the frame + overlay   *
- * to the TV: bilinear, or FSR 1 EASU (no RCAS: CAS is the one sharpener, so *
+ * to the TV: bilinear, FSR 1 EASU, or NVIDIA NIS (XPS360 nis: NVScaler, its  *
+ * sharpness = the CAS strength, 0 with CAS off or an overlay up; no CAS /   *
+ * RCAS on top). FSR 1 has no RCAS (CAS is the one sharpener, so            *
  * Sharpening Off means no sharpening at all; ps5_fsr_rcas = the old RCAS    *
  * while CAS is off and no overlay is up). Anisotropic filtering: Edge's     *
  * anisotropic_override (linear mipmapped samplers only, never point-sampled *
@@ -59,7 +61,7 @@ int Aa();           // 0 off, 1 FXAA, 2 SMAA
 bool Cas();         // AMD CAS sharpening on
 int CasStrength();  // 0..100 (%)
 double Gamma();     // 0.80..1.40, 1.00 = neutral (> 1 brighter)
-int Upscale();      // 0 standard (bilinear), 1 FSR 1
+int Upscale();      // 0 standard (bilinear), 1 FSR 1, 2 NVIDIA NIS
 
 // --- live setters for the in-game Guide (clamped; not saved) ---
 void SetAniso(int value);         // 0 or 16 (anything > 0 = 16)
@@ -67,7 +69,7 @@ void SetAa(int value);            // 0..2
 void SetCas(bool on);
 void SetCasStrength(int percent);  // 0..100
 void SetGamma(double gamma);      // 0.80..1.40
-void SetUpscale(int value);       // 0..1
+void SetUpscale(int value);       // 0..2
 // Drops every live value: back to the settings files' values.
 void ResetLive();
 

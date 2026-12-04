@@ -62,15 +62,17 @@ DEFINE_bool(ps5_governor_fast_lock, true,
 // vblank after and goes back to 59.94 Hz itself if the TV stayed at 60).
 // That question comes through us (--wrap, tools/link-title.sh): -1 ("no")
 // unless this start wants 120 (xps360_main.cc sets xps360_want_120hz before
-// the window opens: an unlocked-FPS game patch). So
+// the window opens: an unlocked-FPS game patch, or XPS360 fg120 frame
+// generation on). So
 // the dashboard and every other game stay at 59.94 Hz. The guest's vblank
 // stays at the game's own 60 Hz either way (base/xps360_vclock.h
 // DisplayClock: 2 display vblanks per guest vblank at 119.88 Hz).
 DEFINE_bool(ps5_120hz_fps_patches, true,
             "XPS360 120hz: 120 Hz output for a game that has an unlocked-FPS "
             "game patch on (a patch named with FPS / frame rate, chosen in "
-            "Game Options > Patches), when the TV takes it (as XPSemu's "
-            "'refresh: 120' mods).",
+            "Game Options > Patches) or frame generation on (XPS360 fg120), "
+            "when the TV takes it (as XPSemu's 'refresh: 120' and framegen "
+            "mods).",
             "XPS360");
 
 extern "C" {

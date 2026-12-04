@@ -50,6 +50,18 @@ int SettingIntIn(const std::string& path, const std::string& name, int fallback)
 bool FrameGenForAllGames();
 // XPS360 fgoff: false = frame generation parked (its rows are hidden).
 bool FrameGenAllowed();
+// XPS360 lsfg: the visible frame generation choices (MihawkGen stays parked).
+enum FrameGenChoice : int { kFrameGenOff = 0, kFrameGenFsr3 = 1, kFrameGenLossless = 2 };
+// Settings > Display: ps5_frame_gen + ps5_frame_gen_method.
+int FrameGenChoiceForAllGames();
+void SetFrameGenForAllGames(int choice);  // live + settings.toml
+// A game's ps5_frame_gen_game for a choice (Off 0, Lossless 2, FSR 3 3), and
+// back (-1 / 1: Default, handled by the caller).
+int FrameGenGameValue(int choice);
+int FrameGenChoiceOfGameValue(int value);
+const char* FrameGenChoiceName(int choice);
+// Whether Lossless.dll is in /data/xps360/lossless (any case).
+bool LosslessDllInstalled();
 
 // ------------------------------------------------------------ pins
 std::vector<std::string> LoadPins();

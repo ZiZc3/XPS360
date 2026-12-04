@@ -36,8 +36,8 @@
 // Dev builds: "0.1.0" (shown "Build 0.1.0"). Public releases: the GitHub tag,
 // "v1.0", "v1.1", ... (shown as it is); any public release is newer than any
 // dev build.
-#define XPS360_VERSION_TEXT "v1.1"  // XPS360 rel2: v1.1 (issues #1, #2, 120 Hz)
-#define XPS360_BUILD_NUMBER 3
+#define XPS360_VERSION_TEXT "v1.4"  // v1.4: 17 languages, aim assist, Arcade full game, frame gen pacing, game fixes
+#define XPS360_BUILD_NUMBER 6
 
 namespace xps360::xui::updater {
 

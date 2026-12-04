@@ -31,12 +31,11 @@ double PictureDoubleIn(const std::string& path, const std::string& name,
 }
 
 std::string GammaName(double g) {
-  char b[48];
-  std::snprintf(b, sizeof(b), "%.2f%s", g,
-                std::fabs(g - 1.0) < 0.001 ? " (as the game draws it)"
-                : g < 1.0                  ? " (darker)"
-                                           : " (brighter)");
-  return b;
+  // XPS360 lang: the words in the app language.
+  const char* word = std::fabs(g - 1.0) < 0.001 ? "as the game draws it"
+                     : g < 1.0                  ? "darker"
+                                                : "brighter";
+  return TF("{:.2f} ({})", g, i18n::T(word));
 }
 }  // namespace
 
@@ -73,10 +72,11 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
     for (size_t i = 0; i < vals.size(); ++i) {
       if (vals[i] == now) r.choice = int(i);
     }
-    r.help = help + (game ? " Used the next time the game starts (the Guide's "
-                            "Settings change it right away)."
-                          : " A game's Game Options can choose its own. Used the "
-                            "next time a game starts.");
+    r.help = TF("{}{}", i18n::T(help),
+                i18n::T(game ? " Used the next time the game starts (the Guide's "
+                               "Settings change it right away)."
+                             : " A game's Game Options can choose its own. Used the "
+                               "next time a game starts."));
     const std::string all_key = key;
     r.act = [file, vals, all_key, game_key, set_cvar](Row& row) {
       const int v = vals[std::clamp(row.choice, 0, int(vals.size()) - 1)];
@@ -120,7 +120,7 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
       {0, 1}, cvars::ps5_cas ? 1 : 0,
       "Brings back texture detail that games lose when they are scaled to "
       "a 4K TV, without halos on edges. The only sharpener: Off means no "
-      "sharpening at all, with FSR 1 too.",
+      "sharpening at all, with FSR 1 and NVIDIA NIS too.",
       [](int v) { cvars::ps5_cas = v != 0; });
   {
     std::vector<std::string> names;
@@ -132,7 +132,9 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
     choice_row("Sharpening strength", "ps5_cas_strength", names, {}, values,
                std::clamp(int(cvars::ps5_cas_strength) / 10 * 10, 0, 100),
                "How strong CAS sharpens (when Sharpening is on). 50 % is "
-               "AMD's middle; above 70 % fine noise can show.",
+               "AMD's middle; above 70 % fine noise can show. With NVIDIA NIS "
+               "upscaling it sets NIS's own sharpness instead (CAS does not "
+               "run on top).",
                [](int v) { cvars::ps5_cas_strength = v; });
   }
   {
@@ -163,14 +165,14 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
     for (size_t i = 0; i < vals.size(); ++i) {
       if (vals[i] == now_i) r.choice = int(i);
     }
-    r.help = std::string(
-                 "A gamma on top of the game's own: above 1.00 lifts dark "
-                 "mid-tones (black stays black, white stays white). The Guide "
-                 "is never changed.") +
-             (game ? " Used the next time the game starts (the Guide's "
-                     "Settings change it right away)."
-                   : " A game's Game Options can choose its own. Used the next "
-                     "time a game starts.");
+    r.help = TF("{}{}",
+                i18n::T("A gamma on top of the game's own: above 1.00 lifts dark "
+                        "mid-tones (black stays black, white stays white). The Guide "
+                        "is never changed."),
+                i18n::T(game ? " Used the next time the game starts (the Guide's "
+                               "Settings change it right away)."
+                             : " A game's Game Options can choose its own. Used the next "
+                               "time a game starts."));
     r.act = [file, vals](Row& row) {
       const int v = vals[std::clamp(row.choice, 0, int(vals.size()) - 1)];
       char text[16];
@@ -189,11 +191,14 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
     rows.push_back(std::move(r));
   }
   choice_row(
-      "Upscaling", "ps5_upscale", {"Standard", "AMD FSR 1"},
-      {"Smooth (bilinear)", "AMD FidelityFX Super Resolution 1: sharper edges"},
-      {0, 1}, std::clamp(int(cvars::ps5_upscale), 0, 1),
+      "Upscaling", "ps5_upscale", {"Standard", "AMD FSR 1", "NVIDIA NIS"},
+      {"Smooth (bilinear)", "AMD FidelityFX Super Resolution 1: sharper edges",
+       "NVIDIA Image Scaling: sharp edges, sharpens as it scales"},
+      {0, 1, 2}, std::clamp(int(cvars::ps5_upscale), 0, 2),
       "How the game's picture is scaled up to your TV. FSR 1 rebuilds edges "
-      "as it scales (sharpening is the Sharpening row's). Newer FSR versions need "
-      "motion data 360 games don't have, or newer AMD hardware than the PS5's.",
+      "as it scales (sharpening is the Sharpening row's). NVIDIA NIS scales "
+      "and sharpens in one step, at the Sharpening strength (Sharpening Off = "
+      "no sharpening). Newer FSR versions need motion data 360 games don't "
+      "have, or newer AMD hardware than the PS5's.",
       [](int v) { cvars::ps5_upscale = v; });
 }

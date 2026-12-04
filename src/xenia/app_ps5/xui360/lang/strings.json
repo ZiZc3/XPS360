@@ -1,0 +1,6472 @@
+[
+ {
+  "en": "cannot make {}",
+  "where": "accounts.cc:108",
+  "field": "message"
+ },
+ {
+  "en": "cannot write the profile ({})",
+  "where": "accounts.cc:115",
+  "field": "message"
+ },
+ {
+  "en": "cannot write the profile",
+  "where": "accounts.cc:121",
+  "field": "message"
+ },
+ {
+  "en": "Type a name first.",
+  "where": "accounts.cc:181",
+  "field": ""
+ },
+ {
+  "en": "A gamertag has 15 characters at most.",
+  "where": "accounts.cc:182",
+  "field": ""
+ },
+ {
+  "en": "A gamertag starts with a letter.",
+  "where": "accounts.cc:183",
+  "field": ""
+ },
+ {
+  "en": "Spaces only between words, one at a time.",
+  "where": "accounts.cc:188",
+  "field": ""
+ },
+ {
+  "en": "Only letters, digits and spaces.",
+  "where": "accounts.cc:192",
+  "field": ""
+ },
+ {
+  "en": "This profile's file could not be read.",
+  "where": "accounts.cc:251",
+  "field": "message"
+ },
+ {
+  "en": "No such profile.",
+  "where": "accounts.cc:265",
+  "field": "message"
+ },
+ {
+  "en": "cannot move the profile ({})",
+  "where": "accounts.cc:272",
+  "field": "message"
+ },
+ {
+  "en": "cannot read {} ({})",
+  "where": "content.cc:201",
+  "field": "message"
+ },
+ {
+  "en": "cannot write {} ({})",
+  "where": "content.cc:207",
+  "field": "message"
+ },
+ {
+  "en": "read error in {}",
+  "where": "content.cc:220",
+  "field": "message"
+ },
+ {
+  "en": "write failed (disk full?) at {}",
+  "where": "content.cc:224",
+  "field": "message"
+ },
+ {
+  "en": "write failed at the end (disk full?)",
+  "where": "content.cc:233",
+  "field": "message"
+ },
+ {
+  "en": "copied {} of {}",
+  "where": "content.cc:237",
+  "field": "message"
+ },
+ {
+  "en": "cannot rename {} ({})",
+  "where": "content.cc:245",
+  "field": "message"
+ },
+ {
+  "en": "cannot move {} to {} ({})",
+  "where": "content.cc:258",
+  "field": "message"
+ },
+ {
+  "en": "a saved game",
+  "where": "content.cc:264",
+  "field": ""
+ },
+ {
+  "en": "publisher content",
+  "where": "content.cc:265",
+  "field": ""
+ },
+ {
+  "en": "an installed game",
+  "where": "content.cc:266",
+  "field": ""
+ },
+ {
+  "en": "an Xbox 360 title",
+  "where": "content.cc:267",
+  "field": ""
+ },
+ {
+  "en": "a profile",
+  "where": "content.cc:268",
+  "field": ""
+ },
+ {
+  "en": "a gamer picture",
+  "where": "content.cc:269",
+  "field": ""
+ },
+ {
+  "en": "a theme",
+  "where": "content.cc:270",
+  "field": ""
+ },
+ {
+  "en": "a game demo",
+  "where": "content.cc:271",
+  "field": ""
+ },
+ {
+  "en": "a video",
+  "where": "content.cc:272",
+  "field": ""
+ },
+ {
+  "en": "a game title",
+  "where": "content.cc:273",
+  "field": ""
+ },
+ {
+  "en": "a game trailer",
+  "where": "content.cc:274",
+  "field": ""
+ },
+ {
+  "en": "an Arcade game",
+  "where": "content.cc:275",
+  "field": ""
+ },
+ {
+  "en": "a system update",
+  "where": "content.cc:276",
+  "field": ""
+ },
+ {
+  "en": "another kind of content",
+  "where": "content.cc:277",
+  "field": ""
+ },
+ {
+  "en": "Downloadable content",
+  "where": "content.cc:318",
+  "field": ""
+ },
+ {
+  "en": "Title update",
+  "where": "content.cc:319",
+  "field": ""
+ },
+ {
+  "en": "Other content",
+  "where": "content.cc:320",
+  "field": ""
+ },
+ {
+  "en": "too small to be a package",
+  "where": "content.cc:327",
+  "field": "message"
+ },
+ {
+  "en": "short XEX2 header",
+  "where": "content.cc:335",
+  "field": "message"
+ },
+ {
+  "en": "XEX2 without execution info",
+  "where": "content.cc:356",
+  "field": "message"
+ },
+ {
+  "en": "Title update (default.xexp)",
+  "where": "content.cc:359",
+  "field": ""
+ },
+ {
+  "en": "Executable",
+  "where": "content.cc:359",
+  "field": ""
+ },
+ {
+  "en": "no Xbox 360 package (no CON / LIVE / PIRS / XEX2 header)",
+  "where": "content.cc:367",
+  "field": "message"
+ },
+ {
+  "en": "package header cut short",
+  "where": "content.cc:371",
+  "field": "message"
+ },
+ {
+  "en": "cannot open (",
+  "where": "content.cc:395",
+  "field": "message"
+ },
+ {
+  "en": "This is a game executable, not an update (.xexp).",
+  "where": "content.cc:464",
+  "field": "text"
+ },
+ {
+  "en": "This package is {}, not downloadable content or a title update.",
+  "where": "content.cc:465",
+  "field": "pattern"
+ },
+ {
+  "en": "This update is for title {}{}; this game is {}.",
+  "where": "content.cc:474",
+  "field": "text"
+ },
+ {
+  "en": "This content is for title {}{}; this game is {}.",
+  "where": "content.cc:476",
+  "field": "pattern"
+ },
+ {
+  "en": "Already installed (switched off).",
+  "where": "content.cc:500",
+  "field": "text"
+ },
+ {
+  "en": "Already installed.",
+  "where": "content.cc:500",
+  "field": "text"
+ },
+ {
+  "en": "Another update named {} is installed ({}). Replace it with this one ({})?",
+  "where": "content.cc:504",
+  "field": "text"
+ },
+ {
+  "en": "Another package named {} is installed ({}). Replace it with this one ({})?",
+  "where": "content.cc:507",
+  "field": "drawn"
+ },
+ {
+  "en": "{}: {}, version {}.",
+  "where": "content.cc:515",
+  "field": "text"
+ },
+ {
+  "en": "{}: {}.",
+  "where": "content.cc:517",
+  "field": "drawn"
+ },
+ {
+  "en": "Could not remove the old package {}.",
+  "where": "content.cc:540",
+  "field": "message"
+ },
+ {
+  "en": "Could not make {}.",
+  "where": "content.cc:550",
+  "field": "message"
+ },
+ {
+  "en": "Could not make the content folder.",
+  "where": "content.cc:555",
+  "field": "message"
+ },
+ {
+  "en": "Not enough free space: it needs {}, {} is free.",
+  "where": "content.cc:570",
+  "field": "message"
+ },
+ {
+  "en": "Install failed: {}.",
+  "where": "content.cc:581",
+  "field": "message"
+ },
+ {
+  "en": "{} installed: {}.",
+  "where": "content.cc:588",
+  "field": "message"
+ },
+ {
+  "en": "Not where it should be: {}",
+  "where": "content.cc:604",
+  "field": "message"
+ },
+ {
+  "en": "A package of that name is already on.",
+  "where": "content.cc:610",
+  "field": "message"
+ },
+ {
+  "en": "A package of that name is already off.",
+  "where": "content.cc:610",
+  "field": "message"
+ },
+ {
+  "en": "{} is on.",
+  "where": "content.cc:625",
+  "field": "message"
+ },
+ {
+  "en": "{} is off.",
+  "where": "content.cc:625",
+  "field": "pattern"
+ },
+ {
+  "en": "{}{}",
+  "where": "content.cc:639",
+  "field": "pattern"
+ },
+ {
+  "en": "Other update switched off: {}.",
+  "where": "content.cc:640",
+  "field": "pattern"
+ },
+ {
+  "en": "{} {}",
+  "where": "content.cc:642",
+  "field": "pattern"
+ },
+ {
+  "en": "{}: {} Left in the drop folder.",
+  "where": "content.cc:689",
+  "field": "pattern"
+ },
+ {
+  "en": "failed to load",
+  "where": "content.cc:728",
+  "field": ""
+ },
+ {
+  "en": "skipped: made for another version of the game",
+  "where": "content.cc:731",
+  "field": ""
+ },
+ {
+  "en": "Console storage (/data)",
+  "where": "content.cc:765",
+  "field": ""
+ },
+ {
+  "en": "USB drive {} (/mnt/usb{})",
+  "where": "content.cc:767",
+  "field": "pattern"
+ },
+ {
+  "en": "Extended storage {} (/mnt/ext{})",
+  "where": "content.cc:770",
+  "field": "pattern"
+ },
+ {
+  "en": "socket failed",
+  "where": "freespace.cc:78",
+  "field": "message"
+ },
+ {
+  "en": "no payload loader",
+  "where": "freespace.cc:90",
+  "field": "message"
+ },
+ {
+  "en": "send failed",
+  "where": "freespace.cc:99",
+  "field": "message"
+ },
+ {
+  "en": "Console storage",
+  "where": "freespace.cc:220",
+  "field": ""
+ },
+ {
+  "en": "USB drive {}",
+  "where": "freespace.cc:224",
+  "field": "pattern"
+ },
+ {
+  "en": "Extended storage {}",
+  "where": "freespace.cc:228",
+  "field": "pattern"
+ },
+ {
+  "en": "Space",
+  "where": "game_overlay.cc:215",
+  "field": ""
+ },
+ {
+  "en": "Delete",
+  "where": "game_overlay.cc:215",
+  "field": ""
+ },
+ {
+  "en": "Clear",
+  "where": "game_overlay.cc:215",
+  "field": ""
+ },
+ {
+  "en": "Done",
+  "where": "game_overlay.cc:215",
+  "field": ""
+ },
+ {
+  "en": "Picture",
+  "where": "game_overlay.cc:271",
+  "field": ""
+ },
+ {
+  "en": "Anti-aliasing, sharpening, brightness, shape, upscaling",
+  "where": "game_overlay.cc:272",
+  "field": ""
+ },
+ {
+  "en": "Sound",
+  "where": "game_overlay.cc:273",
+  "field": ""
+ },
+ {
+  "en": "The game's volume",
+  "where": "game_overlay.cc:273",
+  "field": ""
+ },
+ {
+  "en": "Performance",
+  "where": "game_overlay.cc:274",
+  "field": ""
+ },
+ {
+  "en": "The performance overlay",
+  "where": "game_overlay.cc:274",
+  "field": ""
+ },
+ {
+  "en": "Controller",
+  "where": "game_overlay.cc:275",
+  "field": ""
+ },
+ {
+  "en": "Controllers and players, rumble strength, adaptive triggers",
+  "where": "game_overlay.cc:276",
+  "field": ""
+ },
+ {
+  "en": "Game",
+  "where": "game_overlay.cc:277",
+  "field": ""
+ },
+ {
+  "en": "Restart the game, save these settings for it, trainers",
+  "where": "game_overlay.cc:277",
+  "field": ""
+ },
+ {
+  "en": "Trainers",
+  "where": "game_overlay.cc:282",
+  "field": ""
+ },
+ {
+  "en": "The game's trainer cheats",
+  "where": "game_overlay.cc:282",
+  "field": ""
+ },
+ {
+  "en": "Resume Game",
+  "where": "game_overlay.cc:373",
+  "field": ""
+ },
+ {
+  "en": "Press Back in Game",
+  "where": "game_overlay.cc:373",
+  "field": ""
+ },
+ {
+  "en": "Quit to Dashboard",
+  "where": "game_overlay.cc:374",
+  "field": ""
+ },
+ {
+  "en": "Game Details",
+  "where": "game_overlay.cc:374",
+  "field": ""
+ },
+ {
+  "en": "Settings",
+  "where": "game_overlay.cc:375",
+  "field": ""
+ },
+ {
+  "en": "Games & Apps",
+  "where": "game_overlay.cc:376",
+  "field": ""
+ },
+ {
+  "en": "Home",
+  "where": "game_overlay.cc:376",
+  "field": ""
+ },
+ {
+  "en": "{} min",
+  "where": "game_overlay.cc:446",
+  "field": "pattern"
+ },
+ {
+  "en": "{} h {} min",
+  "where": "game_overlay.cc:447",
+  "field": "pattern"
+ },
+ {
+  "en": "Test trophy ({})",
+  "where": "game_overlay.cc:545",
+  "field": "pattern"
+ },
+ {
+  "en": "Test achievement",
+  "where": "game_overlay.cc:551",
+  "field": ""
+ },
+ {
+  "en": "{} (Comes with the picture update.)",
+  "where": "game_overlay.cc:1310",
+  "field": "help"
+ },
+ {
+  "en": "Anti-aliasing",
+  "where": "game_overlay.cc:1348",
+  "field": ""
+ },
+ {
+  "en": "Smooths jagged edges.",
+  "where": "game_overlay.cc:1348",
+  "field": ""
+ },
+ {
+  "en": "Off",
+  "where": "game_overlay.cc:1349",
+  "field": ""
+ },
+ {
+  "en": "Sharpening (CAS)",
+  "where": "game_overlay.cc:1350",
+  "field": ""
+ },
+ {
+  "en": "AMD FidelityFX CAS: a crisper picture.",
+  "where": "game_overlay.cc:1351",
+  "field": ""
+ },
+ {
+  "en": "On",
+  "where": "game_overlay.cc:1351",
+  "field": ""
+ },
+ {
+  "en": "Sharpening strength",
+  "where": "game_overlay.cc:1352",
+  "field": ""
+ },
+ {
+  "en": "How strong the sharpening is (also NVIDIA NIS's sharpness).",
+  "where": "game_overlay.cc:1353",
+  "field": ""
+ },
+ {
+  "en": "Brightness",
+  "where": "game_overlay.cc:1356",
+  "field": ""
+ },
+ {
+  "en": "Lighter or darker than the game draws it (100 % = as the game).",
+  "where": "game_overlay.cc:1357",
+  "field": ""
+ },
+ {
+  "en": "Picture shape",
+  "where": "game_overlay.cc:1364",
+  "field": ""
+ },
+ {
+  "en": "Keep: the game's own shape. Stretch: the whole screen. 4:3: bars at the sides.",
+  "where": "game_overlay.cc:1365",
+  "field": ""
+ },
+ {
+  "en": "Keep the game's shape",
+  "where": "game_overlay.cc:1367",
+  "field": ""
+ },
+ {
+  "en": "Stretch to the screen",
+  "where": "game_overlay.cc:1367",
+  "field": ""
+ },
+ {
+  "en": "Upscaling",
+  "where": "game_overlay.cc:1375",
+  "field": ""
+ },
+ {
+  "en": "How the picture is scaled up to the TV. FSR 1 keeps edges clean; Sharpening is a separate row. NVIDIA NIS sharpens as it scales, at the Sharpening strength.",
+  "where": "game_overlay.cc:1376",
+  "field": ""
+ },
+ {
+  "en": "Bilinear",
+  "where": "game_overlay.cc:1379",
+  "field": ""
+ },
+ {
+  "en": "FSR 1",
+  "where": "game_overlay.cc:1379",
+  "field": ""
+ },
+ {
+  "en": "NVIDIA NIS",
+  "where": "game_overlay.cc:1379",
+  "field": ""
+ },
+ {
+  "en": "Texture filtering",
+  "where": "game_overlay.cc:1380",
+  "field": ""
+ },
+ {
+  "en": "Sharper ground and walls at an angle. Shows when you go back to the game (the game has to draw).",
+  "where": "game_overlay.cc:1381",
+  "field": ""
+ },
+ {
+  "en": "Game volume",
+  "where": "game_overlay.cc:1387",
+  "field": ""
+ },
+ {
+  "en": "How loud the game is (its own sound).",
+  "where": "game_overlay.cc:1387",
+  "field": ""
+ },
+ {
+  "en": "Frame generation",
+  "where": "game_overlay.cc:1404",
+  "field": ""
+ },
+ {
+  "en": "Doubles the frame rate on screen: a 30 fps game shows 60; on a 120 Hz TV a 60 fps game shows 120. Costs GPU time. Lossless Scaling needs your own Lossless.dll in /data/xps360/lossless/ and starts with the game (save it, then restart the game).",
+  "where": "game_overlay.cc:1405",
+  "field": ""
+ },
+ {
+  "en": "AMD FSR 3",
+  "where": "game_overlay.cc:1410",
+  "field": ""
+ },
+ {
+  "en": "Lossless Scaling",
+  "where": "game_overlay.cc:1410",
+  "field": ""
+ },
+ {
+  "en": "Performance overlay",
+  "where": "game_overlay.cc:1419",
+  "field": ""
+ },
+ {
+  "en": "FPS: a small counter in the corner. Full: frame times, GPU, CPUs, compiles, memory.",
+  "where": "game_overlay.cc:1420",
+  "field": ""
+ },
+ {
+  "en": "FPS",
+  "where": "game_overlay.cc:1422",
+  "field": ""
+ },
+ {
+  "en": "Full",
+  "where": "game_overlay.cc:1422",
+  "field": ""
+ },
+ {
+  "en": "Player {}: {}",
+  "where": "game_overlay.cc:1441",
+  "field": "pattern"
+ },
+ {
+  "en": "no controller",
+  "where": "game_overlay.cc:1442",
+  "field": ""
+ },
+ {
+  "en": "1 controller on. This Guide follows player {}'s.",
+  "where": "game_overlay.cc:1445",
+  "field": "pattern"
+ },
+ {
+  "en": "{} controllers on. This Guide follows player {}'s.",
+  "where": "game_overlay.cc:1447",
+  "field": "pattern"
+ },
+ {
+  "en": "Controllers",
+  "where": "game_overlay.cc:1449",
+  "field": ""
+ },
+ {
+  "en": "Nobody",
+  "where": "game_overlay.cc:1456",
+  "field": ""
+ },
+ {
+  "en": "Player {} profile",
+  "where": "game_overlay.cc:1468",
+  "field": "pattern"
+ },
+ {
+  "en": "Signs this player in now (Nobody: out), kept for the next games. Settings > Profile: Automatic.",
+  "where": "game_overlay.cc:1470",
+  "field": ""
+ },
+ {
+  "en": "Rumble strength",
+  "where": "game_overlay.cc:1494",
+  "field": ""
+ },
+ {
+  "en": "How strong the game's rumble is.",
+  "where": "game_overlay.cc:1494",
+  "field": ""
+ },
+ {
+  "en": "Adaptive triggers",
+  "where": "game_overlay.cc:1510",
+  "field": ""
+ },
+ {
+  "en": "L2 / R2 resistance. Felt once the Guide is closed.",
+  "where": "game_overlay.cc:1511",
+  "field": ""
+ },
+ {
+  "en": "Restart game",
+  "where": "game_overlay.cc:1520",
+  "field": ""
+ },
+ {
+  "en": "Starts this game again from the beginning.",
+  "where": "game_overlay.cc:1520",
+  "field": ""
+ },
+ {
+  "en": "Save all settings for this game",
+  "where": "game_overlay.cc:1526",
+  "field": ""
+ },
+ {
+  "en": "Every page's settings, used each time this game starts.",
+  "where": "game_overlay.cc:1527",
+  "field": ""
+ },
+ {
+  "en": "Save for this game",
+  "where": "game_overlay.cc:1537",
+  "field": ""
+ },
+ {
+  "en": "This page's settings, used each time this game starts. Without saving: this session only.",
+  "where": "game_overlay.cc:1537",
+  "field": ""
+ },
+ {
+  "en": "No trainer for this game",
+  "where": "game_overlay.cc:1550",
+  "field": ""
+ },
+ {
+  "en": "This game's trainer and its cheats.",
+  "where": "game_overlay.cc:1554",
+  "field": ""
+ },
+ {
+  "en": "{}: the trainer is for another version of this game.",
+  "where": "game_overlay.cc:1557",
+  "field": "pattern"
+ },
+ {
+  "en": "1 cheat of {}, on or off right now.",
+  "where": "game_overlay.cc:1560",
+  "field": "pattern"
+ },
+ {
+  "en": "{} cheats of {}, on or off right now.",
+  "where": "game_overlay.cc:1561",
+  "field": "pattern"
+ },
+ {
+  "en": "A cheat of {}: on or off right now. Save keeps it for the next start.",
+  "where": "game_overlay.cc:1586",
+  "field": "pattern"
+ },
+ {
+  "en": "Cheats",
+  "where": "game_overlay.cc:1598",
+  "field": ""
+ },
+ {
+  "en": "The trainer is starting.",
+  "where": "game_overlay.cc:1598",
+  "field": ""
+ },
+ {
+  "en": "Use trainer (restarts the game)",
+  "where": "game_overlay.cc:1605",
+  "field": ""
+ },
+ {
+  "en": "Loads this game's trainer with it, so its cheats are listed here. The game starts again from the beginning.",
+  "where": "game_overlay.cc:1606",
+  "field": ""
+ },
+ {
+  "en": "Nothing to save",
+  "where": "game_overlay.cc:1636",
+  "field": ""
+ },
+ {
+  "en": "Saved for this game",
+  "where": "game_overlay.cc:1640",
+  "field": ""
+ },
+ {
+  "en": "{} / {}   ·   CAPITALS",
+  "where": "game_overlay.cc:1924",
+  "field": "pattern"
+ },
+ {
+  "en": "{} / {}",
+  "where": "game_overlay.cc:1926",
+  "field": "pattern"
+ },
+ {
+  "en": "Keyboard",
+  "where": "game_overlay.cc:1929",
+  "field": ""
+ },
+ {
+  "en": "Type here",
+  "where": "game_overlay.cc:1946",
+  "field": "drawn"
+ },
+ {
+  "en": "Type",
+  "where": "game_overlay.cc:1996",
+  "field": ""
+ },
+ {
+  "en": "Cancel",
+  "where": "game_overlay.cc:1997",
+  "field": ""
+ },
+ {
+  "en": "Lower case",
+  "where": "game_overlay.cc:1998",
+  "field": ""
+ },
+ {
+  "en": "Capitals",
+  "where": "game_overlay.cc:1998",
+  "field": ""
+ },
+ {
+  "en": "the Guide's Press Back in Game",
+  "where": "game_overlay.cc:2043",
+  "field": ""
+ },
+ {
+  "en": "Xbox Guide",
+  "where": "game_overlay.cc:2141",
+  "field": "drawn"
+ },
+ {
+  "en": "Quit to Dashboard?",
+  "where": "game_overlay.cc:2204",
+  "field": "header"
+ },
+ {
+  "en": "Progress that is not saved will be lost.",
+  "where": "game_overlay.cc:2206",
+  "field": "drawn"
+ },
+ {
+  "en": "Quit",
+  "where": "game_overlay.cc:2207",
+  "field": ""
+ },
+ {
+  "en": "This game",
+  "where": "game_overlay.cc:2212",
+  "field": ""
+ },
+ {
+  "en": "Title ID",
+  "where": "game_overlay.cc:2214",
+  "field": ""
+ },
+ {
+  "en": "This session",
+  "where": "game_overlay.cc:2218",
+  "field": ""
+ },
+ {
+  "en": "Time played",
+  "where": "game_overlay.cc:2220",
+  "field": ""
+ },
+ {
+  "en": "{}  ({} sessions)",
+  "where": "game_overlay.cc:2221",
+  "field": "pattern"
+ },
+ {
+  "en": "Trophies",
+  "where": "game_overlay.cc:2227",
+  "field": ""
+ },
+ {
+  "en": "{} earned here  ({} gold, {} silver, {} bronze)",
+  "where": "game_overlay.cc:2228",
+  "field": "pattern"
+ },
+ {
+  "en": "Achievements",
+  "where": "game_overlay.cc:2231",
+  "field": ""
+ },
+ {
+  "en": "{} unlocked here, {} G",
+  "where": "game_overlay.cc:2232",
+  "field": "pattern"
+ },
+ {
+  "en": "Signed in",
+  "where": "game_overlay.cc:2242",
+  "field": ""
+ },
+ {
+  "en": "Change",
+  "where": "game_overlay.cc:2262",
+  "field": ""
+ },
+ {
+  "en": "◀ ▶  Adjust",
+  "where": "game_overlay.cc:2264",
+  "field": "drawn"
+ },
+ {
+  "en": "Select",
+  "where": "game_overlay.cc:2266",
+  "field": ""
+ },
+ {
+  "en": "Back",
+  "where": "game_overlay.cc:2268",
+  "field": ""
+ },
+ {
+  "en": "Not signed in",
+  "where": "game_overlay.cc:2289",
+  "field": "drawn"
+ },
+ {
+  "en": "Restart the game?",
+  "where": "game_overlay.cc:2352",
+  "field": "drawn"
+ },
+ {
+  "en": "Restart",
+  "where": "game_overlay.cc:2355",
+  "field": ""
+ },
+ {
+  "en": "Achievement unlocked",
+  "where": "game_overlay.cc:2462",
+  "field": ""
+ },
+ {
+  "en": "Platinum",
+  "where": "game_overlay.cc:2731",
+  "field": "notify"
+ },
+ {
+  "en": "{} Platinum",
+  "where": "game_overlay.cc:2731",
+  "field": "notify"
+ },
+ {
+  "en": "{} games added",
+  "where": "metro_home.cc:206",
+  "field": "notify"
+ },
+ {
+  "en": "{} added",
+  "where": "metro_home.cc:228",
+  "field": "notify"
+ },
+ {
+  "en": "Display",
+  "where": "metro_home.cc:375",
+  "field": ""
+ },
+ {
+  "en": "Profile",
+  "where": "metro_home.cc:376",
+  "field": ""
+ },
+ {
+  "en": "Storage",
+  "where": "metro_home.cc:376",
+  "field": ""
+ },
+ {
+  "en": "Launcher",
+  "where": "metro_home.cc:376",
+  "field": ""
+ },
+ {
+  "en": "System",
+  "where": "metro_home.cc:377",
+  "field": ""
+ },
+ {
+  "en": "About",
+  "where": "metro_home.cc:377",
+  "field": ""
+ },
+ {
+  "en": "(none)",
+  "where": "metro_home.cc:1173",
+  "field": ""
+ },
+ {
+  "en": "Game not found",
+  "where": "metro_home.cc:1755",
+  "field": "title"
+ },
+ {
+  "en": "{} is not at {} any more. Remove it in Game Options, or add it again from Add Games.",
+  "where": "metro_home.cc:1756",
+  "field": "pattern"
+ },
+ {
+  "en": "Drive not connected",
+  "where": "metro_home.cc:1760",
+  "field": "title"
+ },
+ {
+  "en": "{} is on {} ({}). Connect that drive, then start the game again.",
+  "where": "metro_home.cc:1761",
+  "field": "pattern"
+ },
+ {
+  "en": "No games yet. Copy them to /data/xps360/games: a folder with default.xex, a folder of disc images, or an .iso.",
+  "where": "metro_home.cc:1924",
+  "field": ""
+ },
+ {
+  "en": "Could not start",
+  "where": "metro_home.cc:2004",
+  "field": "drawn"
+ },
+ {
+  "en": "Metro",
+  "where": "metro_home.cc:2322",
+  "field": ""
+ },
+ {
+  "en": "Bubbles orange",
+  "where": "metro_home.cc:2323",
+  "field": ""
+ },
+ {
+  "en": "Bubbles green",
+  "where": "metro_home.cc:2324",
+  "field": ""
+ },
+ {
+  "en": "Bubbles blue",
+  "where": "metro_home.cc:2325",
+  "field": ""
+ },
+ {
+  "en": "Bubbles purple",
+  "where": "metro_home.cc:2326",
+  "field": ""
+ },
+ {
+  "en": "Aura",
+  "where": "metro_home.cc:2327",
+  "field": ""
+ },
+ {
+  "en": "City amber",
+  "where": "metro_home.cc:2328",
+  "field": ""
+ },
+ {
+  "en": "City green",
+  "where": "metro_home.cc:2329",
+  "field": ""
+ },
+ {
+  "en": "City blue",
+  "where": "metro_home.cc:2330",
+  "field": ""
+ },
+ {
+  "en": "City purple",
+  "where": "metro_home.cc:2331",
+  "field": ""
+ },
+ {
+  "en": "Theme",
+  "where": "metro_home.cc:2421",
+  "field": "drawn"
+ },
+ {
+  "en": "The dashboard's own wallpapers, from your console's system update. Home and games use the one you choose.",
+  "where": "metro_home.cc:2423",
+  "field": "drawn"
+ },
+ {
+  "en": "Continue {}",
+  "where": "metro_home.cc:2549",
+  "field": "pattern"
+ },
+ {
+  "en": "Play {}",
+  "where": "metro_home.cc:2574",
+  "field": "pattern"
+ },
+ {
+  "en": "No games",
+  "where": "metro_home.cc:2586",
+  "field": ""
+ },
+ {
+  "en": "My Pins",
+  "where": "metro_home.cc:2589",
+  "field": ""
+ },
+ {
+  "en": "Recent",
+  "where": "metro_home.cc:2592",
+  "field": ""
+ },
+ {
+  "en": "My Games",
+  "where": "metro_home.cc:2595",
+  "field": ""
+ },
+ {
+  "en": "Add Games",
+  "where": "metro_home.cc:2601",
+  "field": ""
+ },
+ {
+  "en": "System Update",
+  "where": "metro_home.cc:2695",
+  "field": ""
+ },
+ {
+  "en": "Search",
+  "where": "metro_home.cc:3051",
+  "field": ""
+ },
+ {
+  "en": "Xbox 360",
+  "where": "metro_home.cc:3052",
+  "field": ""
+ },
+ {
+  "en": "by last played",
+  "where": "metro_home.cc:3060",
+  "field": ""
+ },
+ {
+  "en": "by name",
+  "where": "metro_home.cc:3060",
+  "field": ""
+ },
+ {
+  "en": "No pins yet. Press Triangle on a game to pin it to Home.",
+  "where": "metro_home.cc:3069",
+  "field": ""
+ },
+ {
+  "en": "No games match. Circle deletes a letter.",
+  "where": "metro_home.cc:3070",
+  "field": ""
+ },
+ {
+  "en": "Nothing played yet. Games you play show here, the last one first.",
+  "where": "metro_home.cc:3071",
+  "field": ""
+ },
+ {
+  "en": "{} of {}  ",
+  "where": "metro_home.cc:3077",
+  "field": "pattern"
+ },
+ {
+  "en": "played today",
+  "where": "metro_home.cc:3090",
+  "field": ""
+ },
+ {
+  "en": "played yesterday",
+  "where": "metro_home.cc:3091",
+  "field": ""
+ },
+ {
+  "en": "played {} days ago",
+  "where": "metro_home.cc:3092",
+  "field": "pattern"
+ },
+ {
+  "en": "{}  ·  {}",
+  "where": "metro_home.cc:3094",
+  "field": "pattern"
+ },
+ {
+  "en": "never played",
+  "where": "metro_home.cc:3097",
+  "field": ""
+ },
+ {
+  "en": "Play",
+  "where": "metro_home.cc:3130",
+  "field": ""
+ },
+ {
+  "en": "Game Options",
+  "where": "metro_home.cc:3130",
+  "field": ""
+ },
+ {
+  "en": "{}  ",
+  "where": "metro_home.cc:3157",
+  "field": "drawn"
+ },
+ {
+  "en": "Publisher",
+  "where": "metro_home.cc:3161",
+  "field": ""
+ },
+ {
+  "en": "Developer",
+  "where": "metro_home.cc:3162",
+  "field": ""
+ },
+ {
+  "en": "Released",
+  "where": "metro_home.cc:3163",
+  "field": ""
+ },
+ {
+  "en": "Last played",
+  "where": "metro_home.cc:3171",
+  "field": ""
+ },
+ {
+  "en": "Play time",
+  "where": "metro_home.cc:3174",
+  "field": ""
+ },
+ {
+  "en": "{} (1 session)",
+  "where": "metro_home.cc:3174",
+  "field": "pattern"
+ },
+ {
+  "en": "{} ({} sessions)",
+  "where": "metro_home.cc:3175",
+  "field": "pattern"
+ },
+ {
+  "en": "{} %  ({} of {})",
+  "where": "metro_home.cc:3194",
+  "field": "pattern"
+ },
+ {
+  "en": "{} of {} unlocked,  G {} of {}",
+  "where": "metro_home.cc:3206",
+  "field": "pattern"
+ },
+ {
+  "en": "Secret achievement",
+  "where": "metro_home.cc:3219",
+  "field": "drawn"
+ },
+ {
+  "en": "Choose",
+  "where": "metro_home.cc:3263",
+  "field": ""
+ },
+ {
+  "en": "Standard button",
+  "where": "metro_home.cc:3272",
+  "field": ""
+ },
+ {
+  "en": "Stop",
+  "where": "metro_home.cc:3280",
+  "field": ""
+ },
+ {
+  "en": "Add",
+  "where": "metro_home.cc:3282",
+  "field": ""
+ },
+ {
+  "en": "Open",
+  "where": "metro_home.cc:3282",
+  "field": ""
+ },
+ {
+  "en": "Up",
+  "where": "metro_home.cc:3283",
+  "field": ""
+ },
+ {
+  "en": "Scan this drive",
+  "where": "metro_home.cc:3285",
+  "field": ""
+ },
+ {
+  "en": "Scan this folder",
+  "where": "metro_home.cc:3285",
+  "field": ""
+ },
+ {
+  "en": "Unpin",
+  "where": "metro_home.cc:3298",
+  "field": ""
+ },
+ {
+  "en": "Pin",
+  "where": "metro_home.cc:3298",
+  "field": ""
+ },
+ {
+  "en": "All Games",
+  "where": "metro_home.cc:3301",
+  "field": ""
+ },
+ {
+  "en": "Sort",
+  "where": "metro_home.cc:3356",
+  "field": "drawn"
+ },
+ {
+  "en": "Page",
+  "where": "metro_home.cc:3373",
+  "field": "drawn"
+ },
+ {
+  "en": "First / Last",
+  "where": "metro_home.cc:3373",
+  "field": "drawn"
+ },
+ {
+  "en": "patch: {}",
+  "where": "options.cc:468",
+  "field": "pattern"
+ },
+ {
+  "en": "could not write {}",
+  "where": "options.cc:634",
+  "field": "message"
+ },
+ {
+  "en": "its default, no choice kept",
+  "where": "options.cc:639",
+  "field": ""
+ },
+ {
+  "en": "your choice",
+  "where": "options.cc:639",
+  "field": ""
+ },
+ {
+  "en": "This game is being prepared right now. Try again when it is done.",
+  "where": "options.cc:657",
+  "field": "message"
+ },
+ {
+  "en": "A game is being prepared right now. Try again when it is done.",
+  "where": "options.cc:668",
+  "field": "message"
+ },
+ {
+  "en": "Freed {}",
+  "where": "options.cc:697",
+  "field": "pattern"
+ },
+ {
+  "en": "{} files removed ({}), {} could not be removed",
+  "where": "options.cc:763",
+  "field": "pattern"
+ },
+ {
+  "en": "{} files removed ({})",
+  "where": "options.cc:764",
+  "field": "drawn"
+ },
+ {
+  "en": "{} bytes",
+  "where": "options.cc:774",
+  "field": "pattern"
+ },
+ {
+  "en": "the Xbox 360 emulator this app is built on",
+  "where": "options.cc:785",
+  "field": ""
+ },
+ {
+  "en": "the Xenia fork XPS360 builds on",
+  "where": "options.cc:786",
+  "field": ""
+ },
+ {
+  "en": "the dashboard font, baked as \"XPS360 UI Sans\"",
+  "where": "options.cc:792",
+  "field": ""
+ },
+ {
+  "en": "symbols, arrows, Greek and Cyrillic in the dashboard font",
+  "where": "options.cc:794",
+  "field": ""
+ },
+ {
+  "en": "the Japanese and Chinese language names in the dashboard font",
+  "where": "options.cc:796",
+  "field": ""
+ },
+ {
+  "en": "the Korean language name in the dashboard font",
+  "where": "options.cc:798",
+  "field": ""
+ },
+ {
+  "en": "dashboard tile and menu icons",
+  "where": "options.cc:799",
+  "field": ""
+ },
+ {
+  "en": "PlayStation button symbols",
+  "where": "options.cc:800",
+  "field": ""
+ },
+ {
+  "en": "NXE orb ring timing values (ripples)",
+  "where": "options.cc:801",
+  "field": ""
+ },
+ {
+  "en": "DualSense HD haptics (dashboard ticks and games' rumble), via XPSemu's haptics_ps5.c",
+  "where": "options.cc:803",
+  "field": ""
+ },
+ {
+  "en": "frame generation (a steady 30 fps game shown at 60), via XPSemu",
+  "where": "options.cc:806",
+  "field": ""
+ },
+ {
+  "en": "PS5 trophy notifications: the system-notification relay and its toast layout (Achievement style: PS5 trophies)",
+  "where": "options.cc:808",
+  "field": ""
+ },
+ {
+  "en": "cover-flow ideas",
+  "where": "options.cc:810",
+  "field": ""
+ },
+ {
+  "en": "font atlas baking (build tool)",
+  "where": "options.cc:811",
+  "field": ""
+ },
+ {
+  "en": "HTTPS for the System Update download",
+  "where": "options.cc:812",
+  "field": ""
+ },
+ {
+  "en": "trusted root certificates",
+  "where": "options.cc:813",
+  "field": ""
+ },
+ {
+  "en": "XMA audio decoding",
+  "where": "options.cc:814",
+  "field": ""
+ },
+ {
+  "en": "the Vulkan driver",
+  "where": "options.cc:815",
+  "field": ""
+ },
+ {
+  "en": "native CPU code (way 3)",
+  "where": "options.cc:816",
+  "field": ""
+ },
+ {
+  "en": "CAS sharpening (via XPSemu) and FSR 1 upscaling",
+  "where": "options.cc:818",
+  "field": ""
+ },
+ {
+  "en": "NVIDIA NIS upscaling",
+  "where": "options.cc:819",
+  "field": ""
+ },
+ {
+  "en": "frame generation: the FSR 3 and Lossless Scaling ports",
+  "where": "options.cc:822",
+  "field": ""
+ },
+ {
+  "en": "Lossless Scaling frame generation's Vulkan passes (frame_gen)",
+  "where": "options.cc:824",
+  "field": ""
+ },
+ {
+  "en": "Lossless Scaling frame generation on Vulkan (the shaders stay in your own Lossless.dll)",
+  "where": "options.cc:826",
+  "field": ""
+ },
+ {
+  "en": "FSR 3 frame interpolation's optical flow and interpolation shaders",
+  "where": "options.cc:829",
+  "field": ""
+ },
+ {
+  "en": "SMAA anti-aliasing, as ported to XPSemu",
+  "where": "options.cc:832",
+  "field": ""
+ },
+ {
+  "en": "FXAA anti-aliasing (Xenia's, tuned as XPSemu's)",
+  "where": "options.cc:834",
+  "field": ""
+ },
+ {
+  "en": "GPU memory",
+  "where": "options.cc:835",
+  "field": ""
+ },
+ {
+  "en": "shader translation",
+  "where": "options.cc:837",
+  "field": ""
+ },
+ {
+  "en": "debug panels and the classic launcher",
+  "where": "options.cc:838",
+  "field": ""
+ },
+ {
+  "en": "settings files",
+  "where": "options.cc:840",
+  "field": ""
+ },
+ {
+  "en": "LZX decompression",
+  "where": "options.cc:846",
+  "field": ""
+ },
+ {
+  "en": "x86-64 code generation",
+  "where": "options.cc:847",
+  "field": ""
+ },
+ {
+  "en": "UTF-8 text",
+  "where": "options.cc:850",
+  "field": ""
+ },
+ {
+  "en": "16-bit floats",
+  "where": "options.cc:851",
+  "field": ""
+ },
+ {
+  "en": "PS5 toolchain and headers",
+  "where": "options.cc:856",
+  "field": ""
+ },
+ {
+  "en": "our original Xbox emulator for PS5: haptics, adaptive triggers, launcher ideas",
+  "where": "options.cc:857",
+  "field": ""
+ },
+ {
+  "en": "the trainers in Game Options > Cheats, downloaded when you ask (not in the app)",
+  "where": "options.cc:861",
+  "field": ""
+ },
+ {
+  "en": "code generator of the per-game native CPU modules",
+  "where": "options.cc:864",
+  "field": ""
+ },
+ {
+  "en": "POSIX core fixes and ideas",
+  "where": "options.cc:865",
+  "field": ""
+ },
+ {
+  "en": "ideas: frame hold before present, memory recycler",
+  "where": "options.cc:866",
+  "field": ""
+ },
+ {
+  "en": "Shown  {} FPS",
+  "where": "perf_hud.cc:449",
+  "field": "pattern"
+ },
+ {
+  "en": "Frame time  {:.0f} ms",
+  "where": "perf_hud.cc:451",
+  "field": "pattern"
+ },
+ {
+  "en": "Display  {} FPS",
+  "where": "perf_hud.cc:452",
+  "field": "pattern"
+ },
+ {
+  "en": "CPU  {:.1f} cores",
+  "where": "perf_hud.cc:456",
+  "field": "pattern"
+ },
+ {
+  "en": "Free memory  {} MB",
+  "where": "perf_hud.cc:458",
+  "field": "pattern"
+ },
+ {
+  "en": "Xbox 360 512 MB  -  x{} resolution",
+  "where": "perf_hud.cc:459",
+  "field": "pattern"
+ },
+ {
+  "en": "Not enough free space: {} needed, {} free.",
+  "where": "saves.cc:365",
+  "field": "message"
+ },
+ {
+  "en": "Could not write {} ({}).",
+  "where": "saves.cc:383",
+  "field": "message"
+ },
+ {
+  "en": "Could not write the save's header in {}.",
+  "where": "saves.cc:388",
+  "field": "message"
+ },
+ {
+  "en": "The copy is not complete ({} of {}).",
+  "where": "saves.cc:395",
+  "field": "message"
+ },
+ {
+  "en": "This save is not on the console any more.",
+  "where": "saves.cc:590",
+  "field": "message"
+ },
+ {
+  "en": "{} ({}) is backed up in {}.",
+  "where": "saves.cc:605",
+  "field": "message"
+ },
+ {
+  "en": "The drive {} is not connected.",
+  "where": "saves.cc:618",
+  "field": "message"
+ },
+ {
+  "en": "Could not write to {} ({}). Is the drive read-only?",
+  "where": "saves.cc:624",
+  "field": "message"
+ },
+ {
+  "en": "{} ({}) is copied to {}.",
+  "where": "saves.cc:634",
+  "field": "message"
+ },
+ {
+  "en": "The backup is not there any more.",
+  "where": "saves.cc:643",
+  "field": "message"
+ },
+ {
+  "en": "Could not write to {}.",
+  "where": "saves.cc:651",
+  "field": "message"
+ },
+ {
+  "en": "The backup could not be copied back ({}). The save on the console is unchanged.",
+  "where": "saves.cc:663",
+  "field": "message"
+ },
+ {
+  "en": "The save on the console could not be moved aside; it is unchanged.",
+  "where": "saves.cc:673",
+  "field": "message"
+ },
+ {
+  "en": "The backup could not be put in place; the save is unchanged.",
+  "where": "saves.cc:680",
+  "field": "message"
+ },
+ {
+  "en": "{} from the backup of {} is back on the console (the save that was there is replaced).",
+  "where": "saves.cc:690",
+  "field": "message"
+ },
+ {
+  "en": "{} from the backup of {} is back on the console.",
+  "where": "saves.cc:693",
+  "field": "drawn"
+ },
+ {
+  "en": "Not a save on the console.",
+  "where": "saves.cc:703",
+  "field": "message"
+ },
+ {
+  "en": "{} is deleted.",
+  "where": "saves.cc:708",
+  "field": "message"
+ },
+ {
+  "en": "The save could not be deleted completely.",
+  "where": "saves.cc:708",
+  "field": ""
+ },
+ {
+  "en": "Not a backup.",
+  "where": "saves.cc:717",
+  "field": "message"
+ },
+ {
+  "en": "The backup of {} is deleted.",
+  "where": "saves.cc:726",
+  "field": "message"
+ },
+ {
+  "en": "The backup could not be deleted completely.",
+  "where": "saves.cc:727",
+  "field": "drawn"
+ },
+ {
+  "en": "Not enough storage space (about 150 MB needed).",
+  "where": "sysupd_screen.cc:213",
+  "field": ""
+ },
+ {
+  "en": "The download was damaged. It will be fetched again.",
+  "where": "sysupd_screen.cc:217",
+  "field": ""
+ },
+ {
+  "en": "Installing failed: {}",
+  "where": "sysupd_screen.cc:231",
+  "field": "pattern"
+ },
+ {
+  "en": "Could not write the done marker.",
+  "where": "sysupd_screen.cc:249",
+  "field": ""
+ },
+ {
+  "en": "Xbox 360 system update installed",
+  "where": "sysupd_screen.cc:260",
+  "field": "notify"
+ },
+ {
+  "en": "Updating Xbox 360",
+  "where": "sysupd_screen.cc:295",
+  "field": "drawn"
+ },
+ {
+  "en": "Restarting…",
+  "where": "sysupd_screen.cc:315",
+  "field": ""
+ },
+ {
+  "en": "Not enough storage space.",
+  "where": "sysupd_screen.cc:317",
+  "field": ""
+ },
+ {
+  "en": "Free up {} MB and restart XPS360.",
+  "where": "sysupd_screen.cc:318",
+  "field": "pattern"
+ },
+ {
+  "en": "System Update failed. Try again later.",
+  "where": "sysupd_screen.cc:320",
+  "field": ""
+ },
+ {
+  "en": "Please don't turn off your console.",
+  "where": "sysupd_screen.cc:341",
+  "field": "drawn"
+ },
+ {
+  "en": "Continue",
+  "where": "sysupd_screen.cc:344",
+  "field": "drawn"
+ },
+ {
+  "en": "bad file format header",
+  "where": "trainer.cc:372",
+  "field": "message"
+ },
+ {
+  "en": "basic compression out of range",
+  "where": "trainer.cc:390",
+  "field": "message"
+ },
+ {
+  "en": "bad LZX header",
+  "where": "trainer.cc:399",
+  "field": "message"
+ },
+ {
+  "en": "LZX block out of range",
+  "where": "trainer.cc:408",
+  "field": "message"
+ },
+ {
+  "en": "LZX chunk out of range",
+  "where": "trainer.cc:419",
+  "field": "message"
+ },
+ {
+  "en": "LZX decompression failed",
+  "where": "trainer.cc:430",
+  "field": "message"
+ },
+ {
+  "en": "no PE image (wrong key?)",
+  "where": "trainer.cc:438",
+  "field": "message"
+ },
+ {
+  "en": "cannot read the file",
+  "where": "trainer.cc:466",
+  "field": "message"
+ },
+ {
+  "en": "not an XEX2 file",
+  "where": "trainer.cc:466",
+  "field": "message"
+ },
+ {
+  "en": "XEX headers missing",
+  "where": "trainer.cc:480",
+  "field": "message"
+ },
+ {
+  "en": "bad image size",
+  "where": "trainer.cc:486",
+  "field": "message"
+ },
+ {
+  "en": "its manifest is not readable",
+  "where": "trainer.cc:518",
+  "field": "message"
+ },
+ {
+  "en": "This trainer",
+  "where": "trainer.cc:617",
+  "field": ""
+ },
+ {
+  "en": "The trainer '{}'",
+  "where": "trainer.cc:618",
+  "field": "pattern"
+ },
+ {
+  "en": "Downloadable Content & Updates (Game Options > Patches & DLCs)",
+  "where": "trainer.cc:620",
+  "field": ""
+ },
+ {
+  "en": " or ",
+  "where": "trainer.cc:621",
+  "field": ""
+ },
+ {
+  "en": "Cheats need Title Update {}",
+  "where": "trainer.cc:623",
+  "field": "label"
+ },
+ {
+  "en": "{} was made for title update {} of this game; this game has no title update. Install title update {} with {} and the cheats show here.",
+  "where": "trainer.cc:624",
+  "field": "help"
+ },
+ {
+  "en": "Trainer is for another version of this game",
+  "where": "trainer.cc:628",
+  "field": "label"
+ },
+ {
+  "en": "{} was made for the game without a title update, and a title update is installed. Switch the update off in {} to use these cheats.",
+  "where": "trainer.cc:629",
+  "field": "help"
+ },
+ {
+  "en": "{} was made for the game without a title update; this game is title update {} (ps5_trainer_tu).",
+  "where": "trainer.cc:634",
+  "field": "help"
+ },
+ {
+  "en": "{} was made for title update {}; this game is title update {} (ps5_trainer_tu).",
+  "where": "trainer.cc:637",
+  "field": "pattern"
+ },
+ {
+  "en": "answer too big",
+  "where": "trainer.cc:681",
+  "field": "message"
+ },
+ {
+  "en": "bad URL",
+  "where": "trainer.cc:712",
+  "field": "message"
+ },
+ {
+  "en": "bad redirect",
+  "where": "trainer.cc:731",
+  "field": "message"
+ },
+ {
+  "en": "too many redirects",
+  "where": "trainer.cc:739",
+  "field": "message"
+ },
+ {
+  "en": "unreadable answer",
+  "where": "trainer.cc:910",
+  "field": "message"
+ },
+ {
+  "en": "bad file name",
+  "where": "trainer.cc:932",
+  "field": "message"
+ },
+ {
+  "en": "the file is not a trainer ({})",
+  "where": "trainer.cc:958",
+  "field": "message"
+ },
+ {
+  "en": "cut short",
+  "where": "trainer.cc:1137",
+  "field": "message"
+ },
+ {
+  "en": "Trainers Pack downloaded: {} games",
+  "where": "trainer.cc:1165",
+  "field": "notify"
+ },
+ {
+  "en": "GitHub did not answer ({})",
+  "where": "trainer.cc:1198",
+  "field": "message"
+ },
+ {
+  "en": "GitHub's limit for this hour was reached (HTTP {}); try again later",
+  "where": "trainer.cc:1204",
+  "field": "message"
+ },
+ {
+  "en": "GitHub answered HTTP {}",
+  "where": "trainer.cc:1207",
+  "field": "pattern"
+ },
+ {
+  "en": "GitHub's list was not readable",
+  "where": "trainer.cc:1213",
+  "field": "message"
+ },
+ {
+  "en": "the pack's list had no trainers",
+  "where": "trainer.cc:1227",
+  "field": "message"
+ },
+ {
+  "en": "SHA-1 differs",
+  "where": "trainer.cc:1305",
+  "field": "message"
+ },
+ {
+  "en": "cannot write the file",
+  "where": "trainer.cc:1314",
+  "field": "message"
+ },
+ {
+  "en": "{} trainers not downloaded",
+  "where": "trainer.cc:1358",
+  "field": "message"
+ },
+ {
+  "en": "Running; waiting for the game to pass the trainer's title update check.",
+  "where": "trainer.cc:1734",
+  "field": ""
+ },
+ {
+  "en": "Running",
+  "where": "trainer.cc:1737",
+  "field": ""
+ },
+ {
+  "en": "The trainer stopped itself: it was made for another version of this game.",
+  "where": "trainer.cc:1744",
+  "field": "pattern"
+ },
+ {
+  "en": "The trainer stopped itself: it was made for another version of this game (title update {}).",
+  "where": "trainer.cc:1746",
+  "field": "pattern"
+ },
+ {
+  "en": "No trainer file in {}.",
+  "where": "trainer.cc:1844",
+  "field": "pattern"
+ },
+ {
+  "en": "The trainer did not load.",
+  "where": "trainer.cc:1862",
+  "field": ""
+ },
+ {
+  "en": "Not an Aurora trainer (framework 1.0).",
+  "where": "trainer.cc:1870",
+  "field": ""
+ },
+ {
+  "en": "The trainer did not start.",
+  "where": "trainer.cc:1931",
+  "field": ""
+ },
+ {
+  "en": "the update address is not an http:// or https:// address",
+  "where": "updater.cc:325",
+  "field": "message"
+ },
+ {
+  "en": "the manifest is too big",
+  "where": "updater.cc:366",
+  "field": "message"
+ },
+ {
+  "en": "the manifest came in cut short",
+  "where": "updater.cc:374",
+  "field": "message"
+ },
+ {
+  "en": "cannot open the downloaded zip",
+  "where": "updater.cc:499",
+  "field": "message"
+ },
+ {
+  "en": "the download is not a zip",
+  "where": "updater.cc:511",
+  "field": "message"
+ },
+ {
+  "en": "the zip's directory can't be read",
+  "where": "updater.cc:534",
+  "field": "message"
+ },
+ {
+  "en": "inflate init failed",
+  "where": "updater.cc:581",
+  "field": "message"
+ },
+ {
+  "en": "no eboot.bin (over 1 MB) in the zip",
+  "where": "updater.cc:629",
+  "field": "message"
+ },
+ {
+  "en": "the manifest is not JSON",
+  "where": "updater.cc:639",
+  "field": "message"
+ },
+ {
+  "en": "the manifest names no version",
+  "where": "updater.cc:655",
+  "field": "message"
+ },
+ {
+  "en": "bad update address",
+  "where": "updater.cc:682",
+  "field": "message"
+ },
+ {
+  "en": "the manifest lists no files",
+  "where": "updater.cc:687",
+  "field": "message"
+ },
+ {
+  "en": "the manifest's eboot.bin is under 1 MB",
+  "where": "updater.cc:715",
+  "field": "message"
+ },
+ {
+  "en": "the manifest has no eboot.bin",
+  "where": "updater.cc:724",
+  "field": "message"
+ },
+ {
+  "en": "XPS360 {} is available",
+  "where": "updater.cc:770",
+  "field": "notify"
+ },
+ {
+  "en": "Settings > System > Updates",
+  "where": "updater.cc:771",
+  "field": ""
+ },
+ {
+  "en": "The app's folder can't be written. Update it by FTP instead.",
+  "where": "updater.cc:869",
+  "field": ""
+ },
+ {
+  "en": "Not enough storage space: free up {} MB.",
+  "where": "updater.cc:887",
+  "field": "pattern"
+ },
+ {
+  "en": "no space",
+  "where": "updater.cc:888",
+  "field": ""
+ },
+ {
+  "en": "The download of {} was damaged (its SHA-256 did not match). Nothing was changed.",
+  "where": "updater.cc:930",
+  "field": "pattern"
+ },
+ {
+  "en": "Not enough storage space for the download.",
+  "where": "updater.cc:936",
+  "field": ""
+ },
+ {
+  "en": "The update server can't be reached. Nothing was changed.",
+  "where": "updater.cc:939",
+  "field": ""
+ },
+ {
+  "en": "The download failed ({}). Nothing was changed.",
+  "where": "updater.cc:942",
+  "field": "pattern"
+ },
+ {
+  "en": "The update's zip could not be unpacked ({}). Nothing was changed.",
+  "where": "updater.cc:977",
+  "field": "pattern"
+ },
+ {
+  "en": "Installing failed ({}). Nothing was changed.",
+  "where": "updater.cc:1013",
+  "field": "pattern"
+ },
+ {
+  "en": "Installing failed: {} came out the wrong size. Nothing was changed.",
+  "where": "updater.cc:1018",
+  "field": "pattern"
+ },
+ {
+  "en": "Installing failed ({}). The old build was put back.",
+  "where": "updater.cc:1068",
+  "field": "pattern"
+ },
+ {
+  "en": "There is no earlier build to go back to.",
+  "where": "updater.cc:1121",
+  "field": ""
+ },
+ {
+  "en": "Going back failed ({}).",
+  "where": "updater.cc:1140",
+  "field": "pattern"
+ },
+ {
+  "en": "{} free",
+  "where": "metro_browser.inc:28",
+  "field": "pattern"
+ },
+ {
+  "en": "Game folder",
+  "where": "metro_browser.inc:60",
+  "field": ""
+ },
+ {
+  "en": "{} discs",
+  "where": "metro_browser.inc:62",
+  "field": "pattern"
+ },
+ {
+  "en": "Disc folder",
+  "where": "metro_browser.inc:62",
+  "field": ""
+ },
+ {
+  "en": "Disc image (compressed)",
+  "where": "metro_browser.inc:64",
+  "field": ""
+ },
+ {
+  "en": "Disc image",
+  "where": "metro_browser.inc:64",
+  "field": ""
+ },
+ {
+  "en": "This drive is not connected.",
+  "where": "metro_browser.inc:115",
+  "field": "message"
+ },
+ {
+  "en": "This folder is not there any more.",
+  "where": "metro_browser.inc:116",
+  "field": "message"
+ },
+ {
+  "en": "Internal storage",
+  "where": "metro_browser.inc:127",
+  "field": "label"
+ },
+ {
+  "en": "This folder can't be read ({}).",
+  "where": "metro_browser.inc:153",
+  "field": "message"
+ },
+ {
+  "en": "In your games",
+  "where": "metro_browser.inc:202",
+  "field": "value"
+ },
+ {
+  "en": "(drives)",
+  "where": "metro_browser.inc:217",
+  "field": ""
+ },
+ {
+  "en": "Already in your games",
+  "where": "metro_browser.inc:286",
+  "field": "title"
+ },
+ {
+  "en": "{} is in your games already. Find it in the game library.",
+  "where": "metro_browser.inc:287",
+  "field": "pattern"
+ },
+ {
+  "en": "Not added",
+  "where": "metro_browser.inc:307",
+  "field": ""
+ },
+ {
+  "en": "{} is in your games already.",
+  "where": "metro_browser.inc:310",
+  "field": "pattern"
+ },
+ {
+  "en": "Added to your games",
+  "where": "metro_browser.inc:313",
+  "field": ""
+ },
+ {
+  "en": "{} is in your game library now. It runs from {} - nothing was copied.",
+  "where": "metro_browser.inc:315",
+  "field": "pattern"
+ },
+ {
+  "en": "{} is in your game library now. It runs from {} - nothing was copied. Keep that drive connected to play it.",
+  "where": "metro_browser.inc:317",
+  "field": "pattern"
+ },
+ {
+  "en": "Games in /data/xps360/games are always in your library.",
+  "where": "metro_browser.inc:327",
+  "field": ""
+ },
+ {
+  "en": "Scan this drive?",
+  "where": "metro_browser.inc:335",
+  "field": "title"
+ },
+ {
+  "en": "Scan this folder?",
+  "where": "metro_browser.inc:335",
+  "field": "title"
+ },
+ {
+  "en": "Every game in {} and the folders inside it is added to your games. Nothing is copied or moved.",
+  "where": "metro_browser.inc:336",
+  "field": "text"
+ },
+ {
+  "en": "Scan",
+  "where": "metro_browser.inc:339",
+  "field": ""
+ },
+ {
+  "en": "No games found here: disc images (.iso, .zar), folders with default.xex or Games on Demand packages.",
+  "where": "metro_browser.inc:376",
+  "field": ""
+ },
+ {
+  "en": "1 game added",
+  "where": "metro_browser.inc:380",
+  "field": "pattern"
+ },
+ {
+  "en": "{}, {} already in your games",
+  "where": "metro_browser.inc:381",
+  "field": "pattern"
+ },
+ {
+  "en": " and {} more.",
+  "where": "metro_browser.inc:387",
+  "field": "pattern"
+ },
+ {
+  "en": "Scan stopped",
+  "where": "metro_browser.inc:399",
+  "field": ""
+ },
+ {
+  "en": "Scan finished",
+  "where": "metro_browser.inc:399",
+  "field": ""
+ },
+ {
+  "en": "Scan a folder",
+  "where": "metro_browser.inc:475",
+  "field": "title"
+ },
+ {
+  "en": "Open a folder in Internal storage and press Triangle there to add every game inside it.",
+  "where": "metro_browser.inc:476",
+  "field": ""
+ },
+ {
+  "en": "Your drives",
+  "where": "metro_browser.inc:495",
+  "field": ""
+ },
+ {
+  "en": "Reading...",
+  "where": "metro_browser.inc:549",
+  "field": "drawn"
+ },
+ {
+  "en": "No drives found.",
+  "where": "metro_browser.inc:560",
+  "field": ""
+ },
+ {
+  "en": "No folders or games here.",
+  "where": "metro_browser.inc:561",
+  "field": ""
+ },
+ {
+  "en": "Circle goes back.",
+  "where": "metro_browser.inc:565",
+  "field": "drawn"
+ },
+ {
+  "en": "Scanning",
+  "where": "metro_browser.inc:649",
+  "field": "drawn"
+ },
+ {
+  "en": "1 game found",
+  "where": "metro_browser.inc:656",
+  "field": "drawn"
+ },
+ {
+  "en": "{} games found",
+  "where": "metro_browser.inc:656",
+  "field": "pattern"
+ },
+ {
+  "en": "USB drive",
+  "where": "metro_browser.inc:673",
+  "field": ""
+ },
+ {
+  "en": "Extended storage",
+  "where": "metro_browser.inc:674",
+  "field": ""
+ },
+ {
+  "en": "Folder",
+  "where": "metro_browser.inc:675",
+  "field": ""
+ },
+ {
+  "en": "Title ID {:08X}",
+  "where": "metro_browser.inc:680",
+  "field": "drawn"
+ },
+ {
+  "en": "Already in your games. Its .data folder stays beside it.",
+  "where": "metro_browser.inc:696",
+  "field": ""
+ },
+ {
+  "en": "Already in your games.",
+  "where": "metro_browser.inc:697",
+  "field": ""
+ },
+ {
+  "en": "Cross adds it to your games. It runs from here - nothing is copied. Its .data folder stays beside it.",
+  "where": "metro_browser.inc:698",
+  "field": ""
+ },
+ {
+  "en": "Cross adds it to your games. It runs from here - nothing is copied.",
+  "where": "metro_browser.inc:700",
+  "field": ""
+ },
+ {
+  "en": "Cross opens this folder. Triangle adds every game in the folder you are in.",
+  "where": "metro_browser.inc:702",
+  "field": ""
+ },
+ {
+  "en": "Cross opens it. Triangle adds every game on this drive.",
+  "where": "metro_browser.inc:705",
+  "field": ""
+ },
+ {
+  "en": "Cross opens it.",
+  "where": "metro_browser.inc:706",
+  "field": ""
+ },
+ {
+  "en": "Remove from library?",
+  "where": "metro_browser.inc:720",
+  "field": "title"
+ },
+ {
+  "en": "{} leaves your games. Its files stay where they are ({}); Add Games brings it back.",
+  "where": "metro_browser.inc:722",
+  "field": "text"
+ },
+ {
+  "en": "{} leaves your games. Its files stay where they are; Add Games brings it back.",
+  "where": "metro_browser.inc:725",
+  "field": "pattern"
+ },
+ {
+  "en": "Remove",
+  "where": "metro_browser.inc:728",
+  "field": ""
+ },
+ {
+  "en": "Removed",
+  "where": "metro_browser.inc:748",
+  "field": ""
+ },
+ {
+  "en": "{} is no longer in your games. Its files were not touched.",
+  "where": "metro_browser.inc:749",
+  "field": "pattern"
+ },
+ {
+  "en": "Not removed",
+  "where": "metro_browser.inc:752",
+  "field": ""
+ },
+ {
+  "en": "{}   ·   {} %   ({} of {})",
+  "where": "metro_content.inc:68",
+  "field": "pattern"
+ },
+ {
+  "en": "This game is not read yet",
+  "where": "metro_content.inc:108",
+  "field": "info"
+ },
+ {
+  "en": "Its title id is not known yet: open the game once from the library, then come back.",
+  "where": "metro_content.inc:109",
+  "field": ""
+ },
+ {
+  "en": "Downloadable Content & Updates",
+  "where": "metro_content.inc:112",
+  "field": ""
+ },
+ {
+  "en": "Title updates",
+  "where": "metro_content.inc:129",
+  "field": "header"
+ },
+ {
+  "en": "Title update in use",
+  "where": "metro_content.inc:142",
+  "field": "label"
+ },
+ {
+  "en": "None (the disc as it is)",
+  "where": "metro_content.inc:143",
+  "field": "choice"
+ },
+ {
+  "en": "The game runs without an update.",
+  "where": "metro_content.inc:144",
+  "field": "choicehelp"
+ },
+ {
+  "en": "Version {}",
+  "where": "metro_content.inc:148",
+  "field": "choice"
+ },
+ {
+  "en": "Only one update is used at a time. Built-in fixes and patches are made for one exact version of a game's code: with another update some may stop applying. Used the next time the game starts.",
+  "where": "metro_content.inc:154",
+  "field": "help"
+ },
+ {
+  "en": "{} Your disc: version {}.",
+  "where": "metro_content.inc:157",
+  "field": "help"
+ },
+ {
+  "en": "None installed",
+  "where": "metro_content.inc:170",
+  "field": "value"
+ },
+ {
+  "en": "No title update for this game yet. Install one from a USB drive or /data (Install from...), or copy it into /data/xps360/content-drop/ and press Play.",
+  "where": "metro_content.inc:174",
+  "field": "help"
+ },
+ {
+  "en": "Disc version",
+  "where": "metro_content.inc:181",
+  "field": "info"
+ },
+ {
+  "en": "The version of the game's code on your disc. An update names the version it is made for.",
+  "where": "metro_content.inc:182",
+  "field": ""
+ },
+ {
+  "en": "{}{}   ·   {}",
+  "where": "metro_content.inc:190",
+  "field": "sub"
+ },
+ {
+  "en": "   ·   for disc version {}",
+  "where": "metro_content.inc:194",
+  "field": "drawn"
+ },
+ {
+  "en": "In use",
+  "where": "metro_content.inc:197",
+  "field": "value"
+ },
+ {
+  "en": "File: {}. Cross: use it, or delete it.",
+  "where": "metro_content.inc:200",
+  "field": "help"
+ },
+ {
+  "en": "{} Last time the game started, this update was {}.",
+  "where": "metro_content.inc:202",
+  "field": "help"
+ },
+ {
+  "en": "{} Game code then: {}.",
+  "where": "metro_content.inc:205",
+  "field": "help"
+ },
+ {
+  "en": "{}, {}. File: {}. Off = kept on the console where the game does not see it. Used the next time the game starts.",
+  "where": "metro_content.inc:222",
+  "field": "help"
+ },
+ {
+  "en": "{} package",
+  "where": "metro_content.inc:224",
+  "field": "pattern"
+ },
+ {
+  "en": "Extracted package",
+  "where": "metro_content.inc:224",
+  "field": ""
+ },
+ {
+  "en": "{}  {}",
+  "where": "metro_content.inc:226",
+  "field": "help"
+ },
+ {
+  "en": "Not changed",
+  "where": "metro_content.inc:233",
+  "field": "title"
+ },
+ {
+  "en": "Install disc",
+  "where": "metro_content.inc:245",
+  "field": ""
+ },
+ {
+  "en": "Content on the game's other disc (an install disc beside it in its folder). Used in place when the game starts - nothing to install.",
+  "where": "metro_content.inc:246",
+  "field": ""
+ },
+ {
+  "en": "Map packs, add-ons and other marketplace content you own. Install it from a USB drive or /data (Install from...), or copy it into /data/xps360/content-drop/ and press Play.",
+  "where": "metro_content.inc:251",
+  "field": ""
+ },
+ {
+  "en": "Install",
+  "where": "metro_content.inc:257",
+  "field": "header"
+ },
+ {
+  "en": "Install from...",
+  "where": "metro_content.inc:261",
+  "field": "label"
+ },
+ {
+  "en": "Pick an update or a downloadable content package on a USB drive or in /data. It is checked first: it has to be for this game. Nothing is replaced without asking.",
+  "where": "metro_content.inc:263",
+  "field": "help"
+ },
+ {
+  "en": "Install automatically on Play",
+  "where": "metro_content.inc:274",
+  "field": "label"
+ },
+ {
+  "en": "Copy updates and downloadable content over FTP into /data/xps360/content-drop/ (or a sub-folder named after the title id) and press Play: this game's packages move into place first. A name that is already installed is left in the drop folder. For every game.",
+  "where": "metro_content.inc:276",
+  "field": "help"
+ },
+ {
+  "en": "Waiting in the drop folder",
+  "where": "metro_content.inc:293",
+  "field": "info"
+ },
+ {
+  "en": "For this game in /data/xps360/content-drop: {}. They go in when you press Play (with the switch above on).",
+  "where": "metro_content.inc:294",
+  "field": "pattern"
+ },
+ {
+  "en": "Downloadable Content & Updates   ·   {}",
+  "where": "metro_content.inc:298",
+  "field": "pattern"
+ },
+ {
+  "en": "Use this update",
+  "where": "metro_content.inc:310",
+  "field": ""
+ },
+ {
+  "en": "Don't use it",
+  "where": "metro_content.inc:317",
+  "field": ""
+ },
+ {
+  "en": "Delete...",
+  "where": "metro_content.inc:325",
+  "field": ""
+ },
+ {
+  "en": "Delete it?",
+  "where": "metro_content.inc:327",
+  "field": "title"
+ },
+ {
+  "en": "{} ({}) is deleted from the console.",
+  "where": "metro_content.inc:328",
+  "field": "text"
+ },
+ {
+  "en": "Not deleted",
+  "where": "metro_content.inc:334",
+  "field": "title"
+ },
+ {
+  "en": "The package could not be removed.",
+  "where": "metro_content.inc:334",
+  "field": ""
+ },
+ {
+  "en": "{}   ·   for this game",
+  "where": "metro_content.inc:414",
+  "field": "sub"
+ },
+ {
+  "en": "{}   ·   for {}",
+  "where": "metro_content.inc:415",
+  "field": "pattern"
+ },
+ {
+  "en": "No storage found",
+  "where": "metro_content.inc:429",
+  "field": "label"
+ },
+ {
+  "en": "This folder is empty",
+  "where": "metro_content.inc:429",
+  "field": "label"
+ },
+ {
+  "en": "Plug in a USB drive (exFAT / FAT32) and open this page again.",
+  "where": "metro_content.inc:430",
+  "field": "help"
+ },
+ {
+  "en": "Pick a drive",
+  "where": "metro_content.inc:436",
+  "field": ""
+ },
+ {
+  "en": "Already installed",
+  "where": "metro_content.inc:448",
+  "field": "title"
+ },
+ {
+  "en": "Replace it?",
+  "where": "metro_content.inc:453",
+  "field": "title"
+ },
+ {
+  "en": "Replace",
+  "where": "metro_content.inc:455",
+  "field": ""
+ },
+ {
+  "en": "For another game",
+  "where": "metro_content.inc:462",
+  "field": ""
+ },
+ {
+  "en": "Not an update or DLC",
+  "where": "metro_content.inc:463",
+  "field": ""
+ },
+ {
+  "en": "Not a package",
+  "where": "metro_content.inc:464",
+  "field": ""
+ },
+ {
+  "en": "Installing",
+  "where": "metro_content.inc:474",
+  "field": ""
+ },
+ {
+  "en": "Installed",
+  "where": "metro_content.inc:491",
+  "field": ""
+ },
+ {
+  "en": "Not installed",
+  "where": "metro_content.inc:491",
+  "field": ""
+ },
+ {
+  "en": "Update installed for {}",
+  "where": "metro_content.inc:514",
+  "field": "notify"
+ },
+ {
+  "en": "1 package",
+  "where": "metro_content.inc:515",
+  "field": ""
+ },
+ {
+  "en": "{} packages",
+  "where": "metro_content.inc:515",
+  "field": "pattern"
+ },
+ {
+  "en": "Players",
+  "where": "metro_content.inc:545",
+  "field": "label"
+ },
+ {
+  "en": "Player {}",
+  "where": "metro_content.inc:551",
+  "field": "label"
+ },
+ {
+  "en": "Automatic ({})",
+  "where": "metro_content.inc:556",
+  "field": "choice"
+ },
+ {
+  "en": "Automatic",
+  "where": "metro_content.inc:556",
+  "field": ""
+ },
+ {
+  "en": "The profile your controller plays as. Automatic: when a game asks, it signs in the first profile (as before). A chosen one is signed in when the game starts. Used the next time a game starts.",
+  "where": "metro_content.inc:567",
+  "field": "help"
+ },
+ {
+  "en": "The profile of player {}. With Extra controllers on, it signs in when another PS5 user's controller comes (in the order they come). Automatic: the first profile nobody plays as. The Guide can change it during a game.",
+  "where": "metro_content.inc:571",
+  "field": "pattern"
+ },
+ {
+  "en": "Extra controllers (players 2-4)",
+  "where": "metro_content.inc:589",
+  "field": "label"
+ },
+ {
+  "en": "Each other PS5 user signed in on the console with their own DualSense plays as player 2, 3 or 4, and that player's profile signs in as the pad comes. Off: only your controller (player 1). Used the next time a game starts.",
+  "where": "metro_content.inc:591",
+  "field": "help"
+ },
+ {
+  "en": "Profiles on this console",
+  "where": "metro_content.inc:606",
+  "field": "label"
+ },
+ {
+  "en": "(unreadable profile)",
+  "where": "metro_content.inc:613",
+  "field": "label"
+ },
+ {
+  "en": "Achievements shown on the dashboard   ·   {}",
+  "where": "metro_content.inc:620",
+  "field": "sub"
+ },
+ {
+  "en": "Cross: rename it, choose its player, or delete it. Its game saves and achievements stay with it.",
+  "where": "metro_content.inc:625",
+  "field": "help"
+ },
+ {
+  "en": "Create profile",
+  "where": "metro_content.inc:635",
+  "field": "label"
+ },
+ {
+  "en": "A new local profile with its own gamertag, saves and achievements. Type the gamertag on the keyboard (Square = capitals).",
+  "where": "metro_content.inc:637",
+  "field": "help"
+ },
+ {
+  "en": "New profile",
+  "where": "metro_content.inc:641",
+  "field": ""
+ },
+ {
+  "en": "Not created",
+  "where": "metro_content.inc:648",
+  "field": "title"
+ },
+ {
+  "en": "Profile created",
+  "where": "metro_content.inc:649",
+  "field": "title"
+ },
+ {
+  "en": "{} is ready. Choose its player above.",
+  "where": "metro_content.inc:649",
+  "field": "pattern"
+ },
+ {
+  "en": "Player 1",
+  "where": "metro_content.inc:660",
+  "field": "label"
+ },
+ {
+  "en": "Gamerscore",
+  "where": "metro_content.inc:666",
+  "field": "label"
+ },
+ {
+  "en": "Every achievement player 1's profile unlocked on this console.",
+  "where": "metro_content.inc:668",
+  "field": "help"
+ },
+ {
+  "en": "Every achievement player 1's profile unlocked on this console, as PS5-style trophies (platinum = a game with every achievement).",
+  "where": "metro_content.inc:674",
+  "field": "help"
+ },
+ {
+  "en": "Gamer picture",
+  "where": "metro_content.inc:680",
+  "field": "label"
+ },
+ {
+  "en": "PSN avatar",
+  "where": "metro_content.inc:681",
+  "field": "value"
+ },
+ {
+  "en": "XPS360 picture",
+  "where": "metro_content.inc:681",
+  "field": "value"
+ },
+ {
+  "en": "Player 1 shows your PSN avatar from the console, when it can be read.",
+  "where": "metro_content.inc:682",
+  "field": "help"
+ },
+ {
+  "en": "Use the profile's gamertag",
+  "where": "metro_content.inc:688",
+  "field": "label"
+ },
+ {
+  "en": "The dashboard shows the name set in settings.toml (ps5_ui_gamertag). This drops it.",
+  "where": "metro_content.inc:690",
+  "field": "help"
+ },
+ {
+  "en": "1 profile on this console. Up to 4 players.",
+  "where": "metro_content.inc:702",
+  "field": "pattern"
+ },
+ {
+  "en": "{} profiles on this console. Up to 4 players.",
+  "where": "metro_content.inc:703",
+  "field": "pattern"
+ },
+ {
+  "en": "Rename",
+  "where": "metro_content.inc:711",
+  "field": ""
+ },
+ {
+  "en": "Rename profile",
+  "where": "metro_content.inc:712",
+  "field": ""
+ },
+ {
+  "en": "Not renamed",
+  "where": "metro_content.inc:719",
+  "field": "title"
+ },
+ {
+  "en": "Make player 1",
+  "where": "metro_content.inc:725",
+  "field": ""
+ },
+ {
+  "en": "Delete {}?",
+  "where": "metro_content.inc:734",
+  "field": "title"
+ },
+ {
+  "en": "The profile and its game saves move to /data/xps360/profiles-deleted (kept on the console, not erased). Games will not see it any more.",
+  "where": "metro_content.inc:735",
+  "field": "text"
+ },
+ {
+  "en": "Not a gamertag",
+  "where": "metro_content.inc:789",
+  "field": "title"
+ },
+ {
+  "en": "Right stick",
+  "where": "metro_controller.inc:72",
+  "field": ""
+ },
+ {
+  "en": "Left stick",
+  "where": "metro_controller.inc:72",
+  "field": ""
+ },
+ {
+  "en": "Both",
+  "where": "metro_controller.inc:73",
+  "field": ""
+ },
+ {
+  "en": "every game",
+  "where": "metro_controller.inc:99",
+  "field": ""
+ },
+ {
+  "en": "its own map",
+  "where": "metro_controller.inc:100",
+  "field": ""
+ },
+ {
+  "en": "Default",
+  "where": "metro_controller.inc:100",
+  "field": ""
+ },
+ {
+  "en": "None",
+  "where": "metro_controller.inc:309",
+  "field": "drawn"
+ },
+ {
+  "en": "Button mapping for every game (a game can have its own)",
+  "where": "metro_controller.inc:426",
+  "field": "drawn"
+ },
+ {
+  "en": "Press a button… {}",
+  "where": "metro_controller.inc:511",
+  "field": "drawn"
+ },
+ {
+  "en": "Sticks: swapped",
+  "where": "metro_controller.inc:576",
+  "field": ""
+ },
+ {
+  "en": "Sticks: normal",
+  "where": "metro_controller.inc:576",
+  "field": ""
+ },
+ {
+  "en": "Invert Y: {}",
+  "where": "metro_controller.inc:581",
+  "field": "drawn"
+ },
+ {
+  "en": "Rumble and triggers",
+  "where": "metro_controller.inc:584",
+  "field": "drawn"
+ },
+ {
+  "en": "Reset to default",
+  "where": "metro_controller.inc:590",
+  "field": ""
+ },
+ {
+  "en": "No games to search yet.",
+  "where": "metro_controller.inc:607",
+  "field": ""
+ },
+ {
+  "en": "Auto ({})",
+  "where": "metro_lang.inc:29",
+  "field": "pattern"
+ },
+ {
+  "en": "English",
+  "where": "metro_lang.inc:29",
+  "field": ""
+ },
+ {
+  "en": "As set (user_language)",
+  "where": "metro_lang.inc:33",
+  "field": ""
+ },
+ {
+  "en": "Auto (the game's own)",
+  "where": "metro_lang.inc:39",
+  "field": ""
+ },
+ {
+  "en": "NTSC-J",
+  "where": "metro_lang.inc:40",
+  "field": ""
+ },
+ {
+  "en": "Each game gets the region its disc was made for: NTSC-U/C when the disc allows it, else PAL, else NTSC-J",
+  "where": "metro_lang.inc:42",
+  "field": ""
+ },
+ {
+  "en": "The Americas",
+  "where": "metro_lang.inc:44",
+  "field": ""
+ },
+ {
+  "en": "Europe, Australia, New Zealand, ...",
+  "where": "metro_lang.inc:44",
+  "field": ""
+ },
+ {
+  "en": "Japan and Asia",
+  "where": "metro_lang.inc:44",
+  "field": ""
+ },
+ {
+  "en": "As set (user_country)",
+  "where": "metro_lang.inc:47",
+  "field": ""
+ },
+ {
+  "en": "By region",
+  "where": "metro_lang.inc:52",
+  "field": ""
+ },
+ {
+  "en": "App language",
+  "where": "metro_lang.inc:67",
+  "field": "label"
+ },
+ {
+  "en": "Your PS5's language",
+  "where": "metro_lang.inc:69",
+  "field": "choicehelp"
+ },
+ {
+  "en": "The language of XPS360's own screens: the dashboard, the Guide and the launcher. Auto follows your PS5. Games keep their own language (Game language below).",
+  "where": "metro_lang.inc:75",
+  "field": "help"
+ },
+ {
+  "en": "Language",
+  "where": "metro_lang.inc:91",
+  "field": "label"
+ },
+ {
+  "en": "Game language",
+  "where": "metro_lang.inc:91",
+  "field": "label"
+ },
+ {
+  "en": "Settings > System",
+  "where": "metro_lang.inc:95",
+  "field": "choicehelp"
+ },
+ {
+  "en": "Your PS5's language, English when the 360 has no such language",
+  "where": "metro_lang.inc:99",
+  "field": "choicehelp"
+ },
+ {
+  "en": "The language this game shows its menus, text and speech in, when the disc has it (else the game picks its own, mostly English). Used the next time the game starts.",
+  "where": "metro_lang.inc:112",
+  "field": "help"
+ },
+ {
+  "en": "The language games show their menus, text and speech in, when the disc has it (else the game picks its own, mostly English), like the 360's own language setting. For Brazilian Portuguese choose Português and the country Brazil. A game's Game Options can choose its own. Used the next time a game starts.",
+  "where": "metro_lang.inc:115",
+  "field": ""
+ },
+ {
+  "en": "Region",
+  "where": "metro_lang.inc:138",
+  "field": "label"
+ },
+ {
+  "en": "Console region",
+  "where": "metro_lang.inc:138",
+  "field": "label"
+ },
+ {
+  "en": "The console's region, as a 360 bought there: a game made only for one region (region-locked) needs that region. Also the video standard games see (PAL at 60 Hz). Used the next time the game starts.",
+  "where": "metro_lang.inc:156",
+  "field": "help"
+ },
+ {
+  "en": "The console's region, as a 360 bought there: a game made only for one region (region-locked) needs that region. Also the video standard games see (PAL at 60 Hz). Used the next time a game starts.",
+  "where": "metro_lang.inc:160",
+  "field": ""
+ },
+ {
+  "en": "Country",
+  "where": "metro_lang.inc:181",
+  "field": "label"
+ },
+ {
+  "en": "The console's country: games use it for dates, money, voices of a country (Brazilian Portuguese, Canadian French, ...) and the region. By region: the region's country of the language (France for Français on PAL, the United States on NTSC-U/C). A chosen country also sets the region when the region is Auto.",
+  "where": "metro_lang.inc:185",
+  "field": "help"
+ },
+ {
+  "en": "Default {}.",
+  "where": "metro_lang.inc:250",
+  "field": "pattern"
+ },
+ {
+  "en": "The region's country of the game's language (France for Français on PAL, the United Kingdom for English on PAL, the United States on NTSC-U/C, Japan on NTSC-J).",
+  "where": "metro_lang.inc:253",
+  "field": ""
+ },
+ {
+  "en": "Game region: {}. With the region on Auto, games see this region.",
+  "where": "metro_lang.inc:264",
+  "field": "pattern"
+ },
+ {
+  "en": "For this game.",
+  "where": "metro_lang.inc:269",
+  "field": ""
+ },
+ {
+  "en": "For every game.",
+  "where": "metro_lang.inc:269",
+  "field": ""
+ },
+ {
+  "en": "all games",
+  "where": "metro_pages.inc:60",
+  "field": ""
+ },
+ {
+  "en": "last played",
+  "where": "metro_pages.inc:62",
+  "field": ""
+ },
+ {
+  "en": "OK",
+  "where": "metro_pages.inc:84",
+  "field": ""
+ },
+ {
+  "en": "Pin to Home",
+  "where": "metro_pages.inc:97",
+  "field": ""
+ },
+ {
+  "en": "Recent games are always in the order you last played them.",
+  "where": "metro_pages.inc:121",
+  "field": ""
+ },
+ {
+  "en": "How this game looks: its resolution and the picture options. Default follows Settings > Display.",
+  "where": "metro_pages.inc:262",
+  "field": ""
+ },
+ {
+  "en": "The numbers over the game. Default follows the setting for every game.",
+  "where": "metro_pages.inc:265",
+  "field": ""
+ },
+ {
+  "en": "Which PS5 button is which Xbox 360 button in this game.",
+  "where": "metro_pages.inc:268",
+  "field": ""
+ },
+ {
+  "en": "Language and region",
+  "where": "metro_pages.inc:269",
+  "field": ""
+ },
+ {
+  "en": "The language this game shows, and the region and country it sees. Default follows Settings > System.",
+  "where": "metro_pages.inc:270",
+  "field": ""
+ },
+ {
+  "en": "Patches & DLCs",
+  "where": "metro_pages.inc:272",
+  "field": ""
+ },
+ {
+  "en": "Title updates and downloadable content, community patches for this disc (off until you turn them on), XPS360's built-in fixes and cheats.",
+  "where": "metro_pages.inc:273",
+  "field": ""
+ },
+ {
+  "en": "Storage and caches",
+  "where": "metro_pages.inc:275",
+  "field": ""
+ },
+ {
+  "en": "This game's saved games, its shader and CPU caches, and where it is.",
+  "where": "metro_pages.inc:276",
+  "field": ""
+ },
+ {
+  "en": "follows {}",
+  "where": "metro_pages.inc:289",
+  "field": "pattern"
+ },
+ {
+  "en": "follows {}: {}",
+  "where": "metro_pages.inc:291",
+  "field": "pattern"
+ },
+ {
+  "en": "follows {} ({})",
+  "where": "metro_pages.inc:293",
+  "field": "pattern"
+ },
+ {
+  "en": "Game Options category",
+  "where": "metro_pages.inc:296",
+  "field": ""
+ },
+ {
+  "en": "Saved games",
+  "where": "metro_pages.inc:297",
+  "field": ""
+ },
+ {
+  "en": "Standard",
+  "where": "metro_pages.inc:311",
+  "field": ""
+ },
+ {
+  "en": "Cheats, Updates, DLC and no patches for this disc",
+  "where": "metro_pages.inc:483",
+  "field": "pattern"
+ },
+ {
+  "en": "Cheats, Updates, DLC and 1 patch (its version shows after the first start)",
+  "where": "metro_pages.inc:486",
+  "field": "pattern"
+ },
+ {
+  "en": "Cheats, Updates, DLC and {} patches (its version shows after the first start)",
+  "where": "metro_pages.inc:488",
+  "field": "pattern"
+ },
+ {
+  "en": "Cheats, Updates, DLC and 1 patch for this disc, {} on",
+  "where": "metro_pages.inc:493",
+  "field": "pattern"
+ },
+ {
+  "en": "Cheats, Updates, DLC and {} patches for this disc, {} on",
+  "where": "metro_pages.inc:494",
+  "field": "pattern"
+ },
+ {
+  "en": "{}, 1 built-in fix",
+  "where": "metro_pages.inc:498",
+  "field": "pattern"
+ },
+ {
+  "en": "{}, {} built-in fixes",
+  "where": "metro_pages.inc:499",
+  "field": "pattern"
+ },
+ {
+  "en": "Resolution, anti-aliasing, sharpening, brightness, upscaling",
+  "where": "metro_pages.inc:508",
+  "field": ""
+ },
+ {
+  "en": "Button mapping: this game's own",
+  "where": "metro_pages.inc:510",
+  "field": "pattern"
+ },
+ {
+  "en": "Button mapping: Default",
+  "where": "metro_pages.inc:510",
+  "field": "pattern"
+ },
+ {
+  "en": "Language, region and country",
+  "where": "metro_pages.inc:511",
+  "field": "pattern"
+ },
+ {
+  "en": "Saves {}, shader cache {}, CPU code {}",
+  "where": "metro_pages.inc:513",
+  "field": "pattern"
+ },
+ {
+  "en": "Shader cache {}, CPU code {}",
+  "where": "metro_pages.inc:516",
+  "field": "drawn"
+ },
+ {
+  "en": "Button mapping",
+  "where": "metro_pages.inc:546",
+  "field": "label"
+ },
+ {
+  "en": "Its own mapping",
+  "where": "metro_pages.inc:547",
+  "field": "value"
+ },
+ {
+  "en": "Which PS5 button is which Xbox 360 button in this game: its own mapping, or Default (follows Settings > Controller). Used the next time the game starts.",
+  "where": "metro_pages.inc:548",
+  "field": "help"
+ },
+ {
+  "en": "Resolution scale",
+  "where": "metro_pages.inc:559",
+  "field": "label"
+ },
+ {
+  "en": "How sharp this game draws. Used the next time the game starts.",
+  "where": "metro_pages.inc:563",
+  "field": "help"
+ },
+ {
+  "en": "Settings > Display",
+  "where": "metro_pages.inc:564",
+  "field": ""
+ },
+ {
+  "en": "Most stable",
+  "where": "metro_pages.inc:565",
+  "field": ""
+ },
+ {
+  "en": "Sharper, heavier on the GPU",
+  "where": "metro_pages.inc:565",
+  "field": ""
+ },
+ {
+  "en": "Very heavy",
+  "where": "metro_pages.inc:565",
+  "field": ""
+ },
+ {
+  "en": "Doubles the pictures on screen: a frame made between each two. A 30 fps game shows 60; on a 120 Hz TV a 60 fps game shows 120. It costs GPU time. Used the next time the game starts.",
+  "where": "metro_pages.inc:592",
+  "field": "help"
+ },
+ {
+  "en": "Never for this game",
+  "where": "metro_pages.inc:600",
+  "field": ""
+ },
+ {
+  "en": "AMD FSR 3 frame interpolation; works with no extra files",
+  "where": "metro_pages.inc:601",
+  "field": ""
+ },
+ {
+  "en": "Uses your own Lossless.dll from the Lossless Scaling Steam app (found in /data/xps360/lossless)",
+  "where": "metro_pages.inc:602",
+  "field": ""
+ },
+ {
+  "en": "Lossless.dll not found: copy your own from the Lossless Scaling Steam app to /data/xps360/lossless/ - until then frame generation stays off",
+  "where": "metro_pages.inc:604",
+  "field": ""
+ },
+ {
+  "en": "Numbers over this game: FPS, or full stats (frame times, GPU, CPUs, compiles, memory). The Guide can change it while you play.",
+  "where": "metro_pages.inc:629",
+  "field": "help"
+ },
+ {
+  "en": "Nothing over the game",
+  "where": "metro_pages.inc:635",
+  "field": ""
+ },
+ {
+  "en": "A small FPS counter",
+  "where": "metro_pages.inc:635",
+  "field": ""
+ },
+ {
+  "en": "Every number we measure",
+  "where": "metro_pages.inc:635",
+  "field": ""
+ },
+ {
+  "en": "Async texture streaming",
+  "where": "metro_pages.inc:648",
+  "field": "label"
+ },
+ {
+  "en": "Spreads big new textures over a few frames: fewer hitches while a game streams, but a surface can show black for a moment. Used the next time the game starts.",
+  "where": "metro_pages.inc:650",
+  "field": "help"
+ },
+ {
+  "en": "Content",
+  "where": "metro_pages.inc:668",
+  "field": "header"
+ },
+ {
+  "en": "Title updates and downloadable content you own for this game: which update it uses, DLC on / off, install from a USB drive or /data, or automatically on Play.",
+  "where": "metro_pages.inc:673",
+  "field": "help"
+ },
+ {
+  "en": "Built-in fixes",
+  "where": "metro_pages.inc:679",
+  "field": "header"
+ },
+ {
+  "en": "None for this game",
+  "where": "metro_pages.inc:682",
+  "field": "info"
+ },
+ {
+  "en": "XPS360's built-in fixes are switched on by themselves for the discs they were tested with.",
+  "where": "metro_pages.inc:683",
+  "field": ""
+ },
+ {
+  "en": "Off (Settings > System)",
+  "where": "metro_pages.inc:692",
+  "field": ""
+ },
+ {
+  "en": "On for that disc",
+  "where": "metro_pages.inc:694",
+  "field": ""
+ },
+ {
+  "en": "Not this disc",
+  "where": "metro_pages.inc:695",
+  "field": ""
+ },
+ {
+  "en": "{}. {}{}",
+  "where": "metro_pages.inc:696",
+  "field": "pattern"
+ },
+ {
+  "en": "Seen on this disc in its last session.",
+  "where": "metro_pages.inc:697",
+  "field": ""
+ },
+ {
+  "en": "Turns on by itself if this is that disc (the game has not been played yet).",
+  "where": "metro_pages.inc:698",
+  "field": ""
+ },
+ {
+  "en": "This disc's code ({:016X}) is another version.",
+  "where": "metro_pages.inc:700",
+  "field": "pattern"
+ },
+ {
+  "en": " A patch you set below wins over it.",
+  "where": "metro_pages.inc:702",
+  "field": ""
+ },
+ {
+  "en": "Community patches",
+  "where": "metro_pages.inc:709",
+  "field": "header"
+ },
+ {
+  "en": "No patches for this version",
+  "where": "metro_pages.inc:711",
+  "field": "info"
+ },
+ {
+  "en": "XPS360 ships the community patches of xenia-canary/game-patches; none is for this version of the game's code. Your own .patch.toml files in /data/xps360/patches show here too.",
+  "where": "metro_pages.inc:712",
+  "field": ""
+ },
+ {
+  "en": "Version not known yet",
+  "where": "metro_pages.inc:717",
+  "field": "info"
+ },
+ {
+  "en": "Each patch is made for one exact version of the game's code. This list shows every patch for the title; after the game's first start only the ones for this disc are listed.",
+  "where": "metro_pages.inc:718",
+  "field": ""
+ },
+ {
+  "en": "No description.",
+  "where": "metro_pages.inc:724",
+  "field": ""
+ },
+ {
+  "en": "  By {}.",
+  "where": "metro_pages.inc:730",
+  "field": "pattern"
+ },
+ {
+  "en": "{}{}{}",
+  "where": "metro_pages.inc:739",
+  "field": "help"
+ },
+ {
+  "en": "  Built-in fix: on by default.",
+  "where": "metro_pages.inc:740",
+  "field": ""
+ },
+ {
+  "en": "  Set in your patch file.",
+  "where": "metro_pages.inc:741",
+  "field": ""
+ },
+ {
+  "en": "  Off unless you turn it on.",
+  "where": "metro_pages.inc:742",
+  "field": ""
+ },
+ {
+  "en": "  Used the next time the game starts.",
+  "where": "metro_pages.inc:743",
+  "field": ""
+ },
+ {
+  "en": "Patch not saved",
+  "where": "metro_pages.inc:751",
+  "field": ""
+ },
+ {
+  "en": "Not known yet",
+  "where": "metro_pages.inc:767",
+  "field": ""
+ },
+ {
+  "en": "This game's title id is not known yet: open it once from the library, then come back.",
+  "where": "metro_pages.inc:768",
+  "field": ""
+ },
+ {
+  "en": "None yet",
+  "where": "metro_pages.inc:783",
+  "field": "drawn"
+ },
+ {
+  "en": "This game's saves on the console, as on the Xbox 360's Memory screen: copy one to a USB drive, back it up, restore a backup or delete it (always asked first).",
+  "where": "metro_pages.inc:784",
+  "field": "help"
+ },
+ {
+  "en": "Caches",
+  "where": "metro_pages.inc:791",
+  "field": "header"
+ },
+ {
+  "en": "Shader cache",
+  "where": "metro_pages.inc:793",
+  "field": "info"
+ },
+ {
+  "en": "Saved graphics for this game.",
+  "where": "metro_pages.inc:794",
+  "field": "drawn"
+ },
+ {
+  "en": "CPU code",
+  "where": "metro_pages.inc:795",
+  "field": "info"
+ },
+ {
+  "en": "Saved game code for faster starts.",
+  "where": "metro_pages.inc:796",
+  "field": "drawn"
+ },
+ {
+  "en": "Clear cache",
+  "where": "metro_pages.inc:800",
+  "field": "label"
+ },
+ {
+  "en": "Starts this game fresh. Your saves stay.",
+  "where": "metro_pages.inc:802",
+  "field": "help"
+ },
+ {
+  "en": "Clear cache?",
+  "where": "metro_pages.inc:806",
+  "field": "title"
+ },
+ {
+  "en": "Your saves stay.",
+  "where": "metro_pages.inc:807",
+  "field": "text"
+ },
+ {
+  "en": "Cache cleared",
+  "where": "metro_pages.inc:814",
+  "field": ""
+ },
+ {
+  "en": "Cache",
+  "where": "metro_pages.inc:814",
+  "field": ""
+ },
+ {
+  "en": "Library",
+  "where": "metro_pages.inc:825",
+  "field": "header"
+ },
+ {
+  "en": "Location",
+  "where": "metro_pages.inc:830",
+  "field": "info"
+ },
+ {
+  "en": "  (game package; its .data folder beside it)",
+  "where": "metro_pages.inc:833",
+  "field": ""
+ },
+ {
+  "en": "Remove from library",
+  "where": "metro_pages.inc:837",
+  "field": "label"
+ },
+ {
+  "en": "Takes the game out of your games. Its files are not deleted; Add Games brings it back.",
+  "where": "metro_pages.inc:838",
+  "field": "help"
+ },
+ {
+  "en": "Game Options  ·  {}",
+  "where": "metro_pages.inc:844",
+  "field": "pattern"
+ },
+ {
+  "en": "Progress",
+  "where": "metro_pages.inc:868",
+  "field": "label"
+ },
+ {
+  "en": "Trophies earned in this game.",
+  "where": "metro_pages.inc:871",
+  "field": "help"
+ },
+ {
+  "en": "Trophies earned",
+  "where": "metro_pages.inc:875",
+  "field": "label"
+ },
+ {
+  "en": "< 20 G = bronze, 20-49 G = silver, 50 G or more = gold; every achievement = the platinum.",
+  "where": "metro_pages.inc:878",
+  "field": "help"
+ },
+ {
+  "en": "Platinum trophy  ·  every trophy earned",
+  "where": "metro_pages.inc:887",
+  "field": "sub"
+ },
+ {
+  "en": "Platinum trophy  ·  earn all {} trophies",
+  "where": "metro_pages.inc:888",
+  "field": "sub"
+ },
+ {
+  "en": "Keep playing to unlock it.",
+  "where": "metro_pages.inc:903",
+  "field": "sub"
+ },
+ {
+  "en": "Unlocked {}",
+  "where": "metro_pages.inc:917",
+  "field": "pattern"
+ },
+ {
+  "en": "{}   ·   {}",
+  "where": "metro_pages.inc:919",
+  "field": "sub"
+ },
+ {
+  "en": "No achievements known yet",
+  "where": "metro_pages.inc:953",
+  "field": "label"
+ },
+ {
+  "en": "The list comes from the game's own files; it shows once the dashboard has read this game.",
+  "where": "metro_pages.inc:954",
+  "field": "help"
+ },
+ {
+  "en": "Trophies  ·  {} of {} earned  ·  {} %",
+  "where": "metro_pages.inc:960",
+  "field": "pattern"
+ },
+ {
+  "en": "Free space",
+  "where": "metro_pages.inc:976",
+  "field": "header"
+ },
+ {
+  "en": "{} free of {} ({}).",
+  "where": "metro_pages.inc:979",
+  "field": "drawn"
+ },
+ {
+  "en": "Game saves",
+  "where": "metro_pages.inc:984",
+  "field": "header"
+ },
+ {
+  "en": "1 game, {}",
+  "where": "metro_pages.inc:997",
+  "field": "value"
+ },
+ {
+  "en": "{} games, {}",
+  "where": "metro_pages.inc:998",
+  "field": "drawn"
+ },
+ {
+  "en": "Every game's saves ({} in all), as on the Xbox 360's Memory screen: copy them to a USB drive, back them up, restore a backup or delete them (always asked first).",
+  "where": "metro_pages.inc:1001",
+  "field": "help"
+ },
+ {
+  "en": "Every game",
+  "where": "metro_pages.inc:1008",
+  "field": "header"
+ },
+ {
+  "en": "Clear all caches",
+  "where": "metro_pages.inc:1012",
+  "field": "label"
+ },
+ {
+  "en": "Deletes every game's shader and CPU caches and the driver's cache. Every game starts fresh (slower at first). Game saves and settings stay.",
+  "where": "metro_pages.inc:1014",
+  "field": "help"
+ },
+ {
+  "en": "Clear all caches?",
+  "where": "metro_pages.inc:1019",
+  "field": "title"
+ },
+ {
+  "en": "Every game's shader and CPU caches are deleted. Game saves and settings stay.",
+  "where": "metro_pages.inc:1020",
+  "field": "text"
+ },
+ {
+  "en": "Caches cleared",
+  "where": "metro_pages.inc:1028",
+  "field": ""
+ },
+ {
+  "en": "Shader caches",
+  "where": "metro_pages.inc:1037",
+  "field": "info"
+ },
+ {
+  "en": "Graphics caches of every game and the driver.",
+  "where": "metro_pages.inc:1038",
+  "field": "drawn"
+ },
+ {
+  "en": "Native code packs of every game.",
+  "where": "metro_pages.inc:1040",
+  "field": "drawn"
+ },
+ {
+  "en": "By game",
+  "where": "metro_pages.inc:1041",
+  "field": "header"
+ },
+ {
+  "en": "Clear this game's cache. Your saves stay.",
+  "where": "metro_pages.inc:1050",
+  "field": "help"
+ },
+ {
+  "en": "Pictures",
+  "where": "metro_pages.inc:1074",
+  "field": "header"
+ },
+ {
+  "en": "Game art",
+  "where": "metro_pages.inc:1095",
+  "field": "info"
+ },
+ {
+  "en": "Box art, backgrounds and game details the dashboard downloaded. Kept.",
+  "where": "metro_pages.inc:1096",
+  "field": "drawn"
+ },
+ {
+  "en": "Saves and caches on this console.",
+  "where": "metro_pages.inc:1099",
+  "field": ""
+ },
+ {
+  "en": "How games are shown on your TV.",
+  "where": "metro_pages.inc:1112",
+  "field": ""
+ },
+ {
+  "en": "Resolution",
+  "where": "metro_pages.inc:1114",
+  "field": "header"
+ },
+ {
+  "en": "How sharp every game draws. A game's own choice (Game Options) wins. Used the next time a game starts.",
+  "where": "metro_pages.inc:1122",
+  "field": "help"
+ },
+ {
+  "en": "Most stable, the default",
+  "where": "metro_pages.inc:1124",
+  "field": ""
+ },
+ {
+  "en": "Screen",
+  "where": "metro_pages.inc:1137",
+  "field": "header"
+ },
+ {
+  "en": "Keep: the game keeps its own shape, with bars when it is not 16:9. Stretch: fills the whole screen (4:3 games look wide). Used the next time a game starts.",
+  "where": "metro_pages.inc:1143",
+  "field": "help"
+ },
+ {
+  "en": "In games: FPS shows a small counter in the corner; Full adds frame times, GPU, CPUs, compiles and memory. A game's own choice (Game Options, or the Guide) wins.",
+  "where": "metro_pages.inc:1160",
+  "field": "help"
+ },
+ {
+  "en": "Doubles the pictures on screen: a frame made between each two. A 30 fps game shows 60; on a 120 Hz TV a 60 fps game shows 120. It costs GPU time. A game's own choice (Game Options, or the Guide) wins. Used the next time a game starts.",
+  "where": "metro_pages.inc:1182",
+  "field": "help"
+ },
+ {
+  "en": "No generated frames",
+  "where": "metro_pages.inc:1188",
+  "field": ""
+ },
+ {
+  "en": "120 Hz for FPS patches and frame generation",
+  "where": "metro_pages.inc:1209",
+  "field": ""
+ },
+ {
+  "en": "A game with an unlocked-FPS patch on (Game Options > Patches) or with frame generation on switches the TV to 120 Hz when the TV takes it.",
+  "where": "metro_pages.inc:1211",
+  "field": ""
+ },
+ {
+  "en": "Dashboard sharpness",
+  "where": "metro_pages.inc:1219",
+  "field": "label"
+ },
+ {
+  "en": "The size the dashboard draws at before the TV picture. 4K is the sharpest. Used the next time the dashboard opens.",
+  "where": "metro_pages.inc:1223",
+  "field": "help"
+ },
+ {
+  "en": "Dashboard sounds and games' audio output.",
+  "where": "metro_pages.inc:1245",
+  "field": ""
+ },
+ {
+  "en": "Dashboard sounds",
+  "where": "metro_pages.inc:1246",
+  "field": ""
+ },
+ {
+  "en": "The dashboard's and the Guide's sounds (from your console's system update, or your own sound pack).",
+  "where": "metro_pages.inc:1247",
+  "field": ""
+ },
+ {
+  "en": "Volume",
+  "where": "metro_pages.inc:1251",
+  "field": "label"
+ },
+ {
+  "en": "How loud the dashboard's sounds are. Games are not changed.",
+  "where": "metro_pages.inc:1254",
+  "field": "help"
+ },
+ {
+  "en": "Games",
+  "where": "metro_pages.inc:1264",
+  "field": "header"
+ },
+ {
+  "en": "Audio output",
+  "where": "metro_pages.inc:1268",
+  "field": "label"
+ },
+ {
+  "en": "Stereo",
+  "where": "metro_pages.inc:1269",
+  "field": ""
+ },
+ {
+  "en": "5.1 surround",
+  "where": "metro_pages.inc:1269",
+  "field": ""
+ },
+ {
+  "en": "How games' sound goes out. Used the next time a game starts.",
+  "where": "metro_pages.inc:1271",
+  "field": "help"
+ },
+ {
+  "en": "For TV speakers and most setups. The game's 5.1 mixed to two.",
+  "where": "metro_pages.inc:1272",
+  "field": ""
+ },
+ {
+  "en": "For home theater systems: the game's 5.1 sound, each channel to its own speaker.",
+  "where": "metro_pages.inc:1273",
+  "field": ""
+ },
+ {
+  "en": "The controller's feel in games and in the dashboard.",
+  "where": "metro_pages.inc:1287",
+  "field": ""
+ },
+ {
+  "en": "In games",
+  "where": "metro_pages.inc:1290",
+  "field": "header"
+ },
+ {
+  "en": "HD haptics",
+  "where": "metro_pages.inc:1291",
+  "field": ""
+ },
+ {
+  "en": "Games' rumble on the DualSense's HD haptics: the heavy motor deep in the left grip, the light one sharper in the right. Off: the plain vibration.",
+  "where": "metro_pages.inc:1293",
+  "field": ""
+ },
+ {
+  "en": "How strong games' rumble is (HD haptics and the plain vibration). 0 % = no rumble.",
+  "where": "metro_pages.inc:1302",
+  "field": "help"
+ },
+ {
+  "en": "Light",
+  "where": "metro_pages.inc:1316",
+  "field": ""
+ },
+ {
+  "en": "Strong",
+  "where": "metro_pages.inc:1316",
+  "field": ""
+ },
+ {
+  "en": "Pedals",
+  "where": "metro_pages.inc:1316",
+  "field": ""
+ },
+ {
+  "en": "Gun trigger",
+  "where": "metro_pages.inc:1316",
+  "field": ""
+ },
+ {
+  "en": "L2 / R2 resistance in games. By game: racing games get pedals, shooters a gun trigger, others none. A game's toml can set its own (ps5_adaptive_triggers_game). Off in the Guide.",
+  "where": "metro_pages.inc:1318",
+  "field": "help"
+ },
+ {
+  "en": "No resistance",
+  "where": "metro_pages.inc:1321",
+  "field": ""
+ },
+ {
+  "en": "Pedals or gun trigger by game",
+  "where": "metro_pages.inc:1321",
+  "field": ""
+ },
+ {
+  "en": "Light on both",
+  "where": "metro_pages.inc:1322",
+  "field": ""
+ },
+ {
+  "en": "Firm on both",
+  "where": "metro_pages.inc:1322",
+  "field": ""
+ },
+ {
+  "en": "R2 gas, L2 firm brake",
+  "where": "metro_pages.inc:1323",
+  "field": ""
+ },
+ {
+  "en": "R2 gives way like a trigger",
+  "where": "metro_pages.inc:1323",
+  "field": ""
+ },
+ {
+  "en": "Light bar shows player",
+  "where": "metro_pages.inc:1333",
+  "field": ""
+ },
+ {
+  "en": "In games each controller's light shows its player, as the 360's Ring of Light: player 1 green, 2 blue, 3 red, 4 yellow. Off: the PS5's own colours.",
+  "where": "metro_pages.inc:1335",
+  "field": ""
+ },
+ {
+  "en": "Test the controller",
+  "where": "metro_pages.inc:1341",
+  "field": "label"
+ },
+ {
+  "en": "4 seconds: heavy rumble (left), light rumble (right), both pulsing, and the trigger setting on L2 / R2.",
+  "where": "metro_pages.inc:1342",
+  "field": "help"
+ },
+ {
+  "en": "In the dashboard",
+  "where": "metro_pages.inc:1347",
+  "field": "header"
+ },
+ {
+  "en": "Controller haptics",
+  "where": "metro_pages.inc:1348",
+  "field": ""
+ },
+ {
+  "en": "Short DualSense ticks when you move, choose and go back, and the Xbox green light bar.",
+  "where": "metro_pages.inc:1349",
+  "field": ""
+ },
+ {
+  "en": "You on this console.",
+  "where": "metro_pages.inc:1360",
+  "field": ""
+ },
+ {
+  "en": "Gamertag",
+  "where": "metro_pages.inc:1361",
+  "field": "info"
+ },
+ {
+  "en": "Your own name from settings.toml (ps5_ui_gamertag).",
+  "where": "metro_pages.inc:1363",
+  "field": ""
+ },
+ {
+  "en": "Your PSN online name. Another name: ps5_ui_gamertag in settings.toml.",
+  "where": "metro_pages.inc:1364",
+  "field": ""
+ },
+ {
+  "en": "Every achievement you unlocked on this console, as PS5-style trophies.",
+  "where": "metro_pages.inc:1370",
+  "field": ""
+ },
+ {
+  "en": "Every achievement you unlocked on this console.",
+  "where": "metro_pages.inc:1377",
+  "field": ""
+ },
+ {
+  "en": "Your PSN avatar from the console, when it can be read.",
+  "where": "metro_pages.inc:1380",
+  "field": ""
+ },
+ {
+  "en": "Use my PSN online name",
+  "where": "metro_pages.inc:1384",
+  "field": "label"
+ },
+ {
+  "en": "Drops the name set in settings.toml.",
+  "where": "metro_pages.inc:1385",
+  "field": "help"
+ },
+ {
+  "en": "The dashboard itself.",
+  "where": "metro_pages.inc:1396",
+  "field": ""
+ },
+ {
+  "en": "The dashboard's wallpaper.",
+  "where": "metro_pages.inc:1401",
+  "field": "help"
+ },
+ {
+  "en": "Dashboard style",
+  "where": "metro_pages.inc:1416",
+  "field": "label"
+ },
+ {
+  "en": "Metro (2012)",
+  "where": "metro_pages.inc:1417",
+  "field": ""
+ },
+ {
+  "en": "NXE (2008)",
+  "where": "metro_pages.inc:1417",
+  "field": ""
+ },
+ {
+  "en": "Blades (2005)",
+  "where": "metro_pages.inc:1417",
+  "field": ""
+ },
+ {
+  "en": "The look of home, games and settings. Your games, pins and settings stay the same.",
+  "where": "metro_pages.inc:1419",
+  "field": "help"
+ },
+ {
+  "en": "Tiles and pivots",
+  "where": "metro_pages.inc:1421",
+  "field": ""
+ },
+ {
+  "en": "Channels and cards",
+  "where": "metro_pages.inc:1421",
+  "field": ""
+ },
+ {
+  "en": "Blades and tabs",
+  "where": "metro_pages.inc:1421",
+  "field": ""
+ },
+ {
+  "en": "Achievement style",
+  "where": "metro_pages.inc:1430",
+  "field": "label"
+ },
+ {
+  "en": "Xbox 360 achievements",
+  "where": "metro_pages.inc:1431",
+  "field": ""
+ },
+ {
+  "en": "PS5 trophies",
+  "where": "metro_pages.inc:1431",
+  "field": ""
+ },
+ {
+  "en": "How unlocks show in games and in your lists.",
+  "where": "metro_pages.inc:1433",
+  "field": "help"
+ },
+ {
+  "en": "The 360 pop-up and gamerscore",
+  "where": "metro_pages.inc:1434",
+  "field": ""
+ },
+ {
+  "en": "The PS5's own trophy notification and sound; bronze, silver, gold and platinum lists",
+  "where": "metro_pages.inc:1435",
+  "field": ""
+ },
+ {
+  "en": "PS5 notifications",
+  "where": "metro_pages.inc:1449",
+  "field": ""
+ },
+ {
+  "en": "A PS5 notification when the system update is installed, a game is added, the Trainers Pack is downloaded, an update is installed for a game or a new XPS360 is out.",
+  "where": "metro_pages.inc:1451",
+  "field": ""
+ },
+ {
+  "en": "Boot intro",
+  "where": "metro_pages.inc:1456",
+  "field": ""
+ },
+ {
+  "en": "The Xbox 360 boot animation when the app opens (from your console's system update). It plays once after the update; turn it on to see it at every start. Cross skips it.",
+  "where": "metro_pages.inc:1457",
+  "field": ""
+ },
+ {
+  "en": "Download game art",
+  "where": "metro_pages.inc:1469",
+  "field": ""
+ },
+ {
+  "en": "Box art, backgrounds and game details from Microsoft's public servers, kept on the console.",
+  "where": "metro_pages.inc:1471",
+  "field": ""
+ },
+ {
+  "en": "While you play.",
+  "where": "metro_pages.inc:1476",
+  "field": ""
+ },
+ {
+  "en": "In-game Guide",
+  "where": "metro_pages.inc:1477",
+  "field": ""
+ },
+ {
+  "en": "Hold the touchpad click in a game to open the 360-style Guide: Resume, Quit to Dashboard, Game Details, Settings. A quick touchpad click is the Xbox Back button.",
+  "where": "metro_pages.inc:1478",
+  "field": ""
+ },
+ {
+  "en": "Pause the game in the Guide",
+  "where": "metro_pages.inc:1481",
+  "field": ""
+ },
+ {
+  "en": "The game stands still while the Guide is open (needs the In-game Guide).",
+  "where": "metro_pages.inc:1483",
+  "field": ""
+ },
+ {
+  "en": "Achievement pop-ups",
+  "where": "metro_pages.inc:1485",
+  "field": ""
+ },
+ {
+  "en": "The 360-style \"Achievement unlocked\" pop-up in games.",
+  "where": "metro_pages.inc:1487",
+  "field": ""
+ },
+ {
+  "en": "Built-in game fixes",
+  "where": "metro_pages.inc:1488",
+  "field": ""
+ },
+ {
+  "en": "XPS360's known fixes for tested discs (for example 60 FPS in GTA San Andreas, Gears of War shading). A game's own patch settings still win.",
+  "where": "metro_pages.inc:1489",
+  "field": ""
+ },
+ {
+  "en": "Updates",
+  "where": "metro_pages.inc:1499",
+  "field": "header"
+ },
+ {
+  "en": "XPS360, an Xbox 360 emulator for PS5.",
+  "where": "metro_pages.inc:1504",
+  "field": ""
+ },
+ {
+  "en": "Developer: AZiZ",
+  "where": "metro_pages.inc:1507",
+  "field": "info"
+ },
+ {
+  "en": "XPS360 is made by AZiZ.",
+  "where": "metro_pages.inc:1507",
+  "field": ""
+ },
+ {
+  "en": "XPS360, an Xbox 360 emulator for PS5",
+  "where": "metro_pages.inc:1509",
+  "field": "sub"
+ },
+ {
+  "en": "Built on Xenia Edge.",
+  "where": "metro_pages.inc:1513",
+  "field": "drawn"
+ },
+ {
+  "en": "Credits and licences",
+  "where": "metro_pages.inc:1514",
+  "field": "header"
+ },
+ {
+  "en": "Notes",
+  "where": "metro_pages.inc:1518",
+  "field": "header"
+ },
+ {
+  "en": "Licence texts",
+  "where": "metro_pages.inc:1519",
+  "field": "info"
+ },
+ {
+  "en": "in the app",
+  "where": "metro_pages.inc:1519",
+  "field": ""
+ },
+ {
+  "en": "The OFL text of the font and the icon licences ship inside the app.",
+  "where": "metro_pages.inc:1520",
+  "field": ""
+ },
+ {
+  "en": "No Microsoft files",
+  "where": "metro_pages.inc:1522",
+  "field": "info"
+ },
+ {
+  "en": "The dashboard art, sounds and the boot intro come from your own console's system update; game art from Microsoft's public servers. None of it ships in the app.",
+  "where": "metro_pages.inc:1523",
+  "field": ""
+ },
+ {
+  "en": "{} - {}",
+  "where": "metro_pages.inc:2108",
+  "field": "pattern"
+ },
+ {
+  "en": " Used the next time the game starts (the Guide's Settings change it right away).",
+  "where": "metro_picture.inc:77",
+  "field": ""
+ },
+ {
+  "en": " A game's Game Options can choose its own. Used the next time a game starts.",
+  "where": "metro_picture.inc:79",
+  "field": ""
+ },
+ {
+  "en": "The game's own",
+  "where": "metro_picture.inc:101",
+  "field": ""
+ },
+ {
+  "en": "16x anisotropic",
+  "where": "metro_picture.inc:101",
+  "field": ""
+ },
+ {
+  "en": "As the game asks",
+  "where": "metro_picture.inc:102",
+  "field": ""
+ },
+ {
+  "en": "Sharp floors and roads at a slant",
+  "where": "metro_picture.inc:102",
+  "field": ""
+ },
+ {
+  "en": "16x anisotropic filtering keeps textures seen at a slant (floors, roads, walls) sharp into the distance. Only for textures the game filters smoothly; pixel-art and point-sampled textures are never touched. Almost free on the PS5.",
+  "where": "metro_picture.inc:104",
+  "field": ""
+ },
+ {
+  "en": "The game's own edges",
+  "where": "metro_picture.inc:111",
+  "field": ""
+ },
+ {
+  "en": "Lightest, a little softer",
+  "where": "metro_picture.inc:111",
+  "field": ""
+ },
+ {
+  "en": "Cleaner edges, keeps texture detail",
+  "where": "metro_picture.inc:112",
+  "field": ""
+ },
+ {
+  "en": "Smooths jagged edges on the game's picture at its own size, before it is scaled to the TV. The Guide, toasts and the keyboard are never touched.",
+  "where": "metro_picture.inc:114",
+  "field": ""
+ },
+ {
+  "en": "Sharpening (AMD CAS)",
+  "where": "metro_picture.inc:119",
+  "field": ""
+ },
+ {
+  "en": "No sharpening",
+  "where": "metro_picture.inc:120",
+  "field": ""
+ },
+ {
+  "en": "AMD FidelityFX Contrast Adaptive Sharpening",
+  "where": "metro_picture.inc:120",
+  "field": ""
+ },
+ {
+  "en": "Brings back texture detail that games lose when they are scaled to a 4K TV, without halos on edges. The only sharpener: Off means no sharpening at all, with FSR 1 and NVIDIA NIS too.",
+  "where": "metro_picture.inc:122",
+  "field": ""
+ },
+ {
+  "en": "How strong CAS sharpens (when Sharpening is on). 50 % is AMD's middle; above 70 % fine noise can show. With NVIDIA NIS upscaling it sets NIS's own sharpness instead (CAS does not run on top).",
+  "where": "metro_picture.inc:135",
+  "field": ""
+ },
+ {
+  "en": "The game's own brightness",
+  "where": "metro_picture.inc:158",
+  "field": "choicehelp"
+ },
+ {
+  "en": "Darker mid-tones",
+  "where": "metro_picture.inc:159",
+  "field": "choicehelp"
+ },
+ {
+  "en": "Brighter mid-tones (dark games)",
+  "where": "metro_picture.inc:160",
+  "field": ""
+ },
+ {
+  "en": "A gamma on top of the game's own: above 1.00 lifts dark mid-tones (black stays black, white stays white). The Guide is never changed.",
+  "where": "metro_picture.inc:170",
+  "field": ""
+ },
+ {
+  "en": "AMD FSR 1",
+  "where": "metro_picture.inc:195",
+  "field": ""
+ },
+ {
+  "en": "Smooth (bilinear)",
+  "where": "metro_picture.inc:196",
+  "field": ""
+ },
+ {
+  "en": "AMD FidelityFX Super Resolution 1: sharper edges",
+  "where": "metro_picture.inc:196",
+  "field": ""
+ },
+ {
+  "en": "NVIDIA Image Scaling: sharp edges, sharpens as it scales",
+  "where": "metro_picture.inc:197",
+  "field": ""
+ },
+ {
+  "en": "How the game's picture is scaled up to your TV. FSR 1 rebuilds edges as it scales (sharpening is the Sharpening row's). NVIDIA NIS scales and sharpens in one step, at the Sharpening strength (Sharpening Off = no sharpening). Newer FSR versions need motion data 360 games don't have, or newer AMD hardware than the PS5's.",
+  "where": "metro_picture.inc:199",
+  "field": ""
+ },
+ {
+  "en": "(all)",
+  "where": "metro_saves.inc:36",
+  "field": ""
+ },
+ {
+  "en": "Game {}",
+  "where": "metro_saves.inc:86",
+  "field": "pattern"
+ },
+ {
+  "en": "1 save",
+  "where": "metro_saves.inc:108",
+  "field": "pattern"
+ },
+ {
+  "en": "{} saves",
+  "where": "metro_saves.inc:108",
+  "field": "pattern"
+ },
+ {
+  "en": "Games with saves",
+  "where": "metro_saves.inc:124",
+  "field": "header"
+ },
+ {
+  "en": "{}   ·   last saved {}",
+  "where": "metro_saves.inc:132",
+  "field": "sub"
+ },
+ {
+  "en": "{} ({}): {}, {}. Cross: its saves - copy them to a USB drive, back them up, restore a backup or delete them.",
+  "where": "metro_saves.inc:141",
+  "field": "help"
+ },
+ {
+  "en": "No saved games yet",
+  "where": "metro_saves.inc:154",
+  "field": "info"
+ },
+ {
+  "en": "Games keep their saves in /data/xps360/content/<profile>/<title id>/00000001. They show here once a game has saved.",
+  "where": "metro_saves.inc:155",
+  "field": ""
+ },
+ {
+  "en": "Backups",
+  "where": "metro_saves.inc:158",
+  "field": "header"
+ },
+ {
+  "en": "No backups yet",
+  "where": "metro_saves.inc:164",
+  "field": "label"
+ },
+ {
+  "en": "Back up copies a save into /data/xps360/save-backups/<date>/ (the same folders as the saves). Restore puts one back. Copy to USB drive writes the same folders to <drive>/XPS360/save-backups/.",
+  "where": "metro_saves.inc:166",
+  "field": "help"
+ },
+ {
+  "en": "Save backups",
+  "where": "metro_saves.inc:170",
+  "field": ""
+ },
+ {
+  "en": "Game saves on this console",
+  "where": "metro_saves.inc:174",
+  "field": ""
+ },
+ {
+  "en": "1 save, {} on this console",
+  "where": "metro_saves.inc:176",
+  "field": "pattern"
+ },
+ {
+  "en": "{} saves, {} on this console",
+  "where": "metro_saves.inc:177",
+  "field": "drawn"
+ },
+ {
+  "en": "Saves",
+  "where": "metro_saves.inc:191",
+  "field": "header"
+ },
+ {
+  "en": "No saves for this game",
+  "where": "metro_saves.inc:192",
+  "field": "info"
+ },
+ {
+  "en": "This game has not saved on this console yet (profiles' saves are in /data/xps360/content/<profile>/{}/00000001).",
+  "where": "metro_saves.inc:193",
+  "field": "pattern"
+ },
+ {
+  "en": "{}'s saves",
+  "where": "metro_saves.inc:199",
+  "field": "pattern"
+ },
+ {
+  "en": "Profile {}. File: {}, {}, saved {}. {} Cross: copy it to a USB drive, back it up, restore a backup or delete it.",
+  "where": "metro_saves.inc:213",
+  "field": "help"
+ },
+ {
+  "en": "1 backup.",
+  "where": "metro_saves.inc:216",
+  "field": "drawn"
+ },
+ {
+  "en": "{} backups.",
+  "where": "metro_saves.inc:216",
+  "field": "drawn"
+ },
+ {
+  "en": "No backup yet.",
+  "where": "metro_saves.inc:217",
+  "field": "pattern"
+ },
+ {
+  "en": "Restore from a backup",
+  "where": "metro_saves.inc:231",
+  "field": "label"
+ },
+ {
+  "en": "Choose a save above and Back up: a copy goes into /data/xps360/save-backups/<date>/. Restore puts it back later.",
+  "where": "metro_saves.inc:234",
+  "field": "help"
+ },
+ {
+  "en": "This game's backups in /data/xps360/save-backups (also of saves deleted since). Cross: restore one, or delete a backup.",
+  "where": "metro_saves.inc:236",
+  "field": ""
+ },
+ {
+  "en": "Not connected",
+  "where": "metro_saves.inc:252",
+  "field": "value"
+ },
+ {
+  "en": "Plug in a USB drive (exFAT / FAT32) to copy saves to it, then open this page again.",
+  "where": "metro_saves.inc:255",
+  "field": "help"
+ },
+ {
+  "en": "Copy to USB drive writes a save to {}/XPS360/save-backups/<date>/.",
+  "where": "metro_saves.inc:257",
+  "field": "pattern"
+ },
+ {
+  "en": "Saved games   ·   {}",
+  "where": "metro_saves.inc:261",
+  "field": "pattern"
+ },
+ {
+  "en": "Saved games   ·   1 save, {}",
+  "where": "metro_saves.inc:262",
+  "field": "pattern"
+ },
+ {
+  "en": "Saved games   ·   {} saves, {}",
+  "where": "metro_saves.inc:264",
+  "field": "drawn"
+ },
+ {
+  "en": "Backed up {}",
+  "where": "metro_saves.inc:286",
+  "field": "pattern"
+ },
+ {
+  "en": "   ·   not on the console now",
+  "where": "metro_saves.inc:304",
+  "field": ""
+ },
+ {
+  "en": "Backed up {} ({}). File: {}. {} Cross: restore it or delete this backup.",
+  "where": "metro_saves.inc:306",
+  "field": "help"
+ },
+ {
+  "en": "Restore replaces the save now on the console with this one.",
+  "where": "metro_saves.inc:309",
+  "field": "drawn"
+ },
+ {
+  "en": "The save is not on the console: Restore puts it back.",
+  "where": "metro_saves.inc:310",
+  "field": ""
+ },
+ {
+  "en": "No backups",
+  "where": "metro_saves.inc:318",
+  "field": "info"
+ },
+ {
+  "en": "Backups are in /data/xps360/save-backups/<date>/.",
+  "where": "metro_saves.inc:318",
+  "field": ""
+ },
+ {
+  "en": "Save backups   ·   {}",
+  "where": "metro_saves.inc:320",
+  "field": "pattern"
+ },
+ {
+  "en": "Busy",
+  "where": "metro_saves.inc:333",
+  "field": "title"
+ },
+ {
+  "en": "Another save is being copied. Try again in a moment.",
+  "where": "metro_saves.inc:333",
+  "field": ""
+ },
+ {
+  "en": "Please wait...",
+  "where": "metro_saves.inc:338",
+  "field": "text"
+ },
+ {
+  "en": "Not done",
+  "where": "metro_saves.inc:349",
+  "field": ""
+ },
+ {
+  "en": "{}   ·   {}   ·   {}   ·   saved {}",
+  "where": "metro_saves.inc:359",
+  "field": "text"
+ },
+ {
+  "en": "Copy to USB drive (none connected)",
+  "where": "metro_saves.inc:363",
+  "field": ""
+ },
+ {
+  "en": "Copy to {}",
+  "where": "metro_saves.inc:364",
+  "field": "pattern"
+ },
+ {
+  "en": "Copy to which drive?",
+  "where": "metro_saves.inc:368",
+  "field": "title"
+ },
+ {
+  "en": "Copying",
+  "where": "metro_saves.inc:373",
+  "field": ""
+ },
+ {
+  "en": "Copied",
+  "where": "metro_saves.inc:373",
+  "field": ""
+ },
+ {
+  "en": "Back up",
+  "where": "metro_saves.inc:386",
+  "field": ""
+ },
+ {
+  "en": "Backing up",
+  "where": "metro_saves.inc:387",
+  "field": ""
+ },
+ {
+  "en": "Backed up",
+  "where": "metro_saves.inc:387",
+  "field": ""
+ },
+ {
+  "en": "Restore from a backup...",
+  "where": "metro_saves.inc:391",
+  "field": ""
+ },
+ {
+  "en": "Restore (no backup yet)",
+  "where": "metro_saves.inc:391",
+  "field": ""
+ },
+ {
+  "en": "Delete this save?",
+  "where": "metro_saves.inc:398",
+  "field": "title"
+ },
+ {
+  "en": "{} ({}) is deleted from the console. To keep a copy, choose Back up first.",
+  "where": "metro_saves.inc:399",
+  "field": "text"
+ },
+ {
+  "en": "Deleting",
+  "where": "metro_saves.inc:403",
+  "field": ""
+ },
+ {
+  "en": "Deleted",
+  "where": "metro_saves.inc:403",
+  "field": ""
+ },
+ {
+  "en": "Backed up {}   ·   {}",
+  "where": "metro_saves.inc:418",
+  "field": "text"
+ },
+ {
+  "en": "Restore...",
+  "where": "metro_saves.inc:420",
+  "field": ""
+ },
+ {
+  "en": "Replace the save?",
+  "where": "metro_saves.inc:422",
+  "field": "title"
+ },
+ {
+  "en": "Restore this save?",
+  "where": "metro_saves.inc:422",
+  "field": "title"
+ },
+ {
+  "en": "The save {} now on the console is replaced by this backup of {}.",
+  "where": "metro_saves.inc:424",
+  "field": "text"
+ },
+ {
+  "en": "{} from {} goes back on the console.",
+  "where": "metro_saves.inc:427",
+  "field": "drawn"
+ },
+ {
+  "en": "Restore",
+  "where": "metro_saves.inc:429",
+  "field": ""
+ },
+ {
+  "en": "Restoring",
+  "where": "metro_saves.inc:430",
+  "field": ""
+ },
+ {
+  "en": "Restored",
+  "where": "metro_saves.inc:430",
+  "field": ""
+ },
+ {
+  "en": "Delete backup...",
+  "where": "metro_saves.inc:439",
+  "field": ""
+ },
+ {
+  "en": "Delete this backup?",
+  "where": "metro_saves.inc:441",
+  "field": "title"
+ },
+ {
+  "en": "The backup of {} from {} is deleted. The save on the console stays.",
+  "where": "metro_saves.inc:442",
+  "field": "text"
+ },
+ {
+  "en": "Delete backup",
+  "where": "metro_saves.inc:445",
+  "field": ""
+ },
+ {
+  "en": "Search games",
+  "where": "metro_styles.inc:205",
+  "field": ""
+ },
+ {
+  "en": "{} games",
+  "where": "metro_styles.inc:212",
+  "field": "pattern"
+ },
+ {
+  "en": "1 game",
+  "where": "metro_styles.inc:213",
+  "field": ""
+ },
+ {
+  "en": "Type a gamertag",
+  "where": "metro_styles.inc:228",
+  "field": "drawn"
+ },
+ {
+  "en": "Type a game's name",
+  "where": "metro_styles.inc:228",
+  "field": ""
+ },
+ {
+  "en": "Game Library",
+  "where": "metro_styles.inc:423",
+  "field": ""
+ },
+ {
+  "en": "System Settings",
+  "where": "metro_styles.inc:423",
+  "field": ""
+ },
+ {
+  "en": "{} of {}",
+  "where": "metro_styles.inc:588",
+  "field": "pattern"
+ },
+ {
+  "en": "No games yet. Copy them to /data/xps360/games.",
+  "where": "metro_styles.inc:615",
+  "field": "drawn"
+ },
+ {
+  "en": "Signed In",
+  "where": "metro_styles.inc:720",
+  "field": "drawn"
+ },
+ {
+  "en": "Gamerscore  {}",
+  "where": "metro_styles.inc:734",
+  "field": "pattern"
+ },
+ {
+  "en": "Display, sound, storage, about",
+  "where": "metro_styles.inc:754",
+  "field": "drawn"
+ },
+ {
+  "en": "No games match.",
+  "where": "metro_styles.inc:816",
+  "field": ""
+ },
+ {
+  "en": "No games here yet.",
+  "where": "metro_styles.inc:816",
+  "field": ""
+ },
+ {
+  "en": "Nothing here.",
+  "where": "metro_styles.inc:817",
+  "field": ""
+ },
+ {
+  "en": "The games you pinned, in the game library.",
+  "where": "metro_styles.inc:834",
+  "field": ""
+ },
+ {
+  "en": "Your games, the last played first.",
+  "where": "metro_styles.inc:835",
+  "field": ""
+ },
+ {
+  "en": "Every game on this console.",
+  "where": "metro_styles.inc:836",
+  "field": ""
+ },
+ {
+  "en": "Find games on this console, a USB drive or extended storage: discs, game folders and Games on Demand. They run from where they are.",
+  "where": "metro_styles.inc:837",
+  "field": ""
+ },
+ {
+  "en": "How the picture fits the TV.",
+  "where": "metro_styles.inc:844",
+  "field": ""
+ },
+ {
+  "en": "How sharp games draw.",
+  "where": "metro_styles.inc:844",
+  "field": ""
+ },
+ {
+  "en": "Sounds and volume.",
+  "where": "metro_styles.inc:844",
+  "field": ""
+ },
+ {
+  "en": "Your name, picture and gamerscore.",
+  "where": "metro_styles.inc:845",
+  "field": ""
+ },
+ {
+  "en": "Space used by games and caches.",
+  "where": "metro_styles.inc:845",
+  "field": ""
+ },
+ {
+  "en": "The dashboard: style, theme, boot intro, game art.",
+  "where": "metro_styles.inc:846",
+  "field": ""
+ },
+ {
+  "en": "The Guide, pause and pop-ups while you play.",
+  "where": "metro_styles.inc:847",
+  "field": ""
+ },
+ {
+  "en": "Credits and licences.",
+  "where": "metro_styles.inc:847",
+  "field": ""
+ },
+ {
+  "en": "Never played",
+  "where": "metro_styles.inc:880",
+  "field": ""
+ },
+ {
+  "en": "Played today",
+  "where": "metro_styles.inc:885",
+  "field": ""
+ },
+ {
+  "en": "Played yesterday",
+  "where": "metro_styles.inc:886",
+  "field": ""
+ },
+ {
+  "en": "Played {} days ago",
+  "where": "metro_styles.inc:887",
+  "field": "pattern"
+ },
+ {
+  "en": "Play  {}",
+  "where": "metro_styles.inc:926",
+  "field": "pattern"
+ },
+ {
+  "en": "the disc without a title update",
+  "where": "metro_trainer.inc:46",
+  "field": ""
+ },
+ {
+  "en": "title update {}",
+  "where": "metro_trainer.inc:47",
+  "field": "pattern"
+ },
+ {
+  "en": "Title not known yet",
+  "where": "metro_trainer.inc:66",
+  "field": "info"
+ },
+ {
+  "en": "Cheats come from an Aurora trainer made for the game's title id, known once the game was read or played.",
+  "where": "metro_trainer.inc:67",
+  "field": ""
+ },
+ {
+  "en": "Download Trainers for this game",
+  "where": "metro_trainer.inc:81",
+  "field": "label"
+ },
+ {
+  "en": "Downloads this game's cheats from the Aurora trainer pack. They are made for one version of the game.",
+  "where": "metro_trainer.inc:82",
+  "field": "help"
+ },
+ {
+  "en": "Downloading trainer",
+  "where": "metro_trainer.inc:87",
+  "field": ""
+ },
+ {
+  "en": "Trainer downloaded",
+  "where": "metro_trainer.inc:94",
+  "field": ""
+ },
+ {
+  "en": "Trainer not downloaded",
+  "where": "metro_trainer.inc:94",
+  "field": ""
+ },
+ {
+  "en": "Its cheats are listed under Cheats. Turn on Use trainer and the cheats you want; the Guide switches them while you play.",
+  "where": "metro_trainer.inc:95",
+  "field": ""
+ },
+ {
+  "en": "The Aurora trainer pack on GitHub has none for title {:08X}. Your own Aurora trainer goes into {}.",
+  "where": "metro_trainer.inc:104",
+  "field": "pattern"
+ },
+ {
+  "en": "Trainer pack not reachable",
+  "where": "metro_trainer.inc:109",
+  "field": "info"
+ },
+ {
+  "en": "GitHub did not answer ({}). This page asks again the next time it opens. Your own Aurora trainer goes into {}.",
+  "where": "metro_trainer.inc:110",
+  "field": "pattern"
+ },
+ {
+  "en": "Trainer not readable",
+  "where": "metro_trainer.inc:128",
+  "field": "info"
+ },
+ {
+  "en": "This file is not a trainer XEX XPS360 can read ({}). Folder: {}.",
+  "where": "metro_trainer.inc:129",
+  "field": "pattern"
+ },
+ {
+  "en": "{} by {}",
+  "where": "metro_trainer.inc:147",
+  "field": "pattern"
+ },
+ {
+  "en": "{}, version {}",
+  "where": "metro_trainer.inc:148",
+  "field": "pattern"
+ },
+ {
+  "en": "Use trainer",
+  "where": "metro_trainer.inc:153",
+  "field": "label"
+ },
+ {
+  "en": "{} ({}). Loads with the game so its cheats work; the Guide (Settings > Game) switches them while you play.{} While it is on, the game runs without the native CPU tier (it can be slower). Used the next time the game starts.",
+  "where": "metro_trainer.inc:155",
+  "field": "help"
+ },
+ {
+  "en": " Made for {}.",
+  "where": "metro_trainer.inc:159",
+  "field": "pattern"
+ },
+ {
+  "en": "Trainer file",
+  "where": "metro_trainer.inc:172",
+  "field": "label"
+ },
+ {
+  "en": "Which of the trainers in {} the game loads (each is made for one title update of the game).",
+  "where": "metro_trainer.inc:177",
+  "field": "help"
+ },
+ {
+  "en": "Trainer",
+  "where": "metro_trainer.inc:189",
+  "field": ""
+ },
+ {
+  "en": "{} is used from the next start.",
+  "where": "metro_trainer.inc:189",
+  "field": "pattern"
+ },
+ {
+  "en": "Cheats show in the Guide",
+  "where": "metro_trainer.inc:196",
+  "field": "info"
+ },
+ {
+  "en": "This trainer has no cheat list XPS360 can read before the game starts. Turn on Use trainer: the Guide (Settings > Game) lists its cheats while the game runs.",
+  "where": "metro_trainer.inc:197",
+  "field": ""
+ },
+ {
+  "en": "A cheat of {}. Off unless you turn it on; on from the next start (Use trainer turns on with it). The Guide switches it while you play.",
+  "where": "metro_trainer.inc:210",
+  "field": "help"
+ },
+ {
+  "en": "Use trainer is on",
+  "where": "metro_trainer.inc:237",
+  "field": ""
+ },
+ {
+  "en": "The trainer loads with the game from its next start.",
+  "where": "metro_trainer.inc:237",
+  "field": ""
+ },
+ {
+  "en": "Trainer pack",
+  "where": "metro_trainer.inc:252",
+  "field": ""
+ },
+ {
+  "en": "Download Trainers Pack",
+  "where": "metro_trainer.inc:266",
+  "field": "label"
+ },
+ {
+  "en": "Downloading…",
+  "where": "metro_trainer.inc:267",
+  "field": "value"
+ },
+ {
+  "en": "Downloaded: {} games",
+  "where": "metro_trainer.inc:268",
+  "field": "value"
+ },
+ {
+  "en": "StonedModder's Aurora trainer pack on GitHub has cheats for {} games (about 40 MB). Downloads all of them into {}/<title id>; every game with one then shows its cheats in Game Options > Patches & DLCs > Cheats. Run it again to update: unchanged trainers are skipped. Your own trainers in those folders are never overwritten.",
+  "where": "metro_trainer.inc:271",
+  "field": "help"
+ },
+ {
+  "en": "{}  Downloaded: {} games.",
+  "where": "metro_trainer.inc:277",
+  "field": "help"
+ },
+ {
+  "en": "Asking GitHub for the list of trainers…",
+  "where": "metro_trainer.inc:290",
+  "field": "text"
+ },
+ {
+  "en": "Hide",
+  "where": "metro_trainer.inc:292",
+  "field": ""
+ },
+ {
+  "en": "Cancel download",
+  "where": "metro_trainer.inc:293",
+  "field": ""
+ },
+ {
+  "en": "Downloaded: {} games.",
+  "where": "metro_trainer.inc:310",
+  "field": "pattern"
+ },
+ {
+  "en": "{} new",
+  "where": "metro_trainer.inc:316",
+  "field": ""
+ },
+ {
+  "en": "{} updated",
+  "where": "metro_trainer.inc:317",
+  "field": ""
+ },
+ {
+  "en": "{} unchanged",
+  "where": "metro_trainer.inc:318",
+  "field": ""
+ },
+ {
+  "en": "{} of your own kept",
+  "where": "metro_trainer.inc:319",
+  "field": ""
+ },
+ {
+  "en": "{} failed",
+  "where": "metro_trainer.inc:320",
+  "field": ""
+ },
+ {
+  "en": "{} Trainers: {}.",
+  "where": "metro_trainer.inc:321",
+  "field": "pattern"
+ },
+ {
+  "en": "Stopped. {} trainers came in; Download Trainers Pack goes on from there.",
+  "where": "metro_trainer.inc:323",
+  "field": "pattern"
+ },
+ {
+  "en": "Not downloaded: {}.",
+  "where": "metro_trainer.inc:326",
+  "field": "pattern"
+ },
+ {
+  "en": "Trainers downloaded",
+  "where": "metro_trainer.inc:332",
+  "field": ""
+ },
+ {
+  "en": "Checking the trainers on the console: {} of {}",
+  "where": "metro_trainer.inc:347",
+  "field": "pattern"
+ },
+ {
+  "en": "Everything is up to date.",
+  "where": "metro_trainer.inc:351",
+  "field": ""
+ },
+ {
+  "en": "Downloading trainers: {} of {}   ·   {} %",
+  "where": "metro_trainer.inc:352",
+  "field": "pattern"
+ },
+ {
+  "en": "XPS360 Update",
+  "where": "metro_update.inc:8",
+  "field": ""
+ },
+ {
+  "en": "Check for updates",
+  "where": "metro_update.inc:24",
+  "field": "label"
+ },
+ {
+  "en": "{} · Not set up",
+  "where": "metro_update.inc:27",
+  "field": "value"
+ },
+ {
+  "en": "No update address is set (ps5_update_url in settings.toml), so XPS360 never looks for updates.",
+  "where": "metro_update.inc:28",
+  "field": "help"
+ },
+ {
+  "en": "Checking…",
+  "where": "metro_update.inc:32",
+  "field": "value"
+ },
+ {
+  "en": "Asking the update server for the newest build.",
+  "where": "metro_update.inc:33",
+  "field": "help"
+ },
+ {
+  "en": "{} · Up to date",
+  "where": "metro_update.inc:36",
+  "field": "value"
+ },
+ {
+  "en": "This is the newest build. Cross looks again.",
+  "where": "metro_update.inc:37",
+  "field": "help"
+ },
+ {
+  "en": "{} available",
+  "where": "metro_update.inc:42",
+  "field": "value"
+ },
+ {
+  "en": "You have {}. Cross shows what is new and installs it ({}); XPS360 then restarts.",
+  "where": "metro_update.inc:43",
+  "field": "help"
+ },
+ {
+  "en": "{} The last try failed: {}",
+  "where": "metro_update.inc:46",
+  "field": "help"
+ },
+ {
+  "en": "{} · Can't check now",
+  "where": "metro_update.inc:49",
+  "field": "value"
+ },
+ {
+  "en": "The update server did not answer ({}). Cross tries again.",
+  "where": "metro_update.inc:50",
+  "field": "help"
+ },
+ {
+  "en": "The update information could not be used ({}).",
+  "where": "metro_update.inc:54",
+  "field": "help"
+ },
+ {
+  "en": "Updating…",
+  "where": "metro_update.inc:59",
+  "field": "value"
+ },
+ {
+  "en": "An update is being downloaded or installed.",
+  "where": "metro_update.inc:60",
+  "field": "help"
+ },
+ {
+  "en": "Looks for a newer XPS360 build and installs it.",
+  "where": "metro_update.inc:67",
+  "field": "help"
+ },
+ {
+  "en": "Look for updates at start",
+  "where": "metro_update.inc:104",
+  "field": "label"
+ },
+ {
+  "en": "Every time the dashboard starts: a small notice when a newer build is out. It never installs by itself.",
+  "where": "metro_update.inc:106",
+  "field": "help"
+ },
+ {
+  "en": "Go back to {}",
+  "where": "metro_update.inc:119",
+  "field": "label"
+ },
+ {
+  "en": "The build before the last update was kept. This puts it back and restarts XPS360.",
+  "where": "metro_update.inc:120",
+  "field": "help"
+ },
+ {
+  "en": "Go back to {}?",
+  "where": "metro_update.inc:124",
+  "field": "title"
+ },
+ {
+  "en": "XPS360 puts the build before the last update back and restarts. Your games, saves and settings stay.",
+  "where": "metro_update.inc:125",
+  "field": "text"
+ },
+ {
+  "en": "Go back",
+  "where": "metro_update.inc:127",
+  "field": ""
+ },
+ {
+  "en": "{}{} is available. You have {}. Download: {}.",
+  "where": "metro_update.inc:152",
+  "field": "text"
+ },
+ {
+  "en": "{} Last try: {}",
+  "where": "metro_update.inc:157",
+  "field": "text"
+ },
+ {
+  "en": "Download & install",
+  "where": "metro_update.inc:164",
+  "field": ""
+ },
+ {
+  "en": "Later",
+  "where": "metro_update.inc:173",
+  "field": ""
+ },
+ {
+  "en": "Starting…",
+  "where": "metro_update.inc:182",
+  "field": "text"
+ },
+ {
+  "en": "{} · Settings > System",
+  "where": "metro_update.inc:204",
+  "field": "pattern"
+ },
+ {
+  "en": "Can't check for updates",
+  "where": "metro_update.inc:209",
+  "field": "title"
+ },
+ {
+  "en": "No answer.",
+  "where": "metro_update.inc:209",
+  "field": ""
+ },
+ {
+  "en": "Update failed",
+  "where": "metro_update.inc:218",
+  "field": "title"
+ },
+ {
+  "en": "Restarting into {}…",
+  "where": "metro_update.inc:235",
+  "field": "pattern"
+ },
+ {
+  "en": "Installed. Close XPS360 and open it again to use {}.",
+  "where": "metro_update.inc:245",
+  "field": "pattern"
+ },
+ {
+  "en": "Checking the download…",
+  "where": "metro_update.inc:277",
+  "field": "text"
+ },
+ {
+  "en": "Installing… Please don't turn off your console.",
+  "where": "metro_update.inc:281",
+  "field": "text"
+ },
+ {
+  "en": "XPS360 update available",
+  "where": "metro_update.inc:303",
+  "field": "drawn"
+ },
+ {
+  "en": "Trophy earned!",
+  "where": "notify.h:76",
+  "field": ""
+ },
+ {
+  "en": "xui vertex layout",
+  "where": "renderer.h:51",
+  "field": ""
+ },
+ {
+  "en": "Bronze",
+  "where": "trophy.h:33",
+  "field": ""
+ },
+ {
+  "en": "Silver",
+  "where": "trophy.h:33",
+  "field": ""
+ },
+ {
+  "en": "Gold",
+  "where": "trophy.h:33",
+  "field": ""
+ },
+ {
+  "en": "no games",
+  "where": "xps360_launcher.cc:725",
+  "field": ""
+ },
+ {
+  "en": "No games found",
+  "where": "xps360_launcher.cc:733",
+  "field": ""
+ },
+ {
+  "en": "The games folder can't be read",
+  "where": "xps360_launcher.cc:734",
+  "field": ""
+ },
+ {
+  "en": "Copy games to /data/xps360/games:",
+  "where": "xps360_launcher.cc:741",
+  "field": "drawn"
+ },
+ {
+  "en": "a folder with default.xex, a folder of disc images, or an .iso / .zar",
+  "where": "xps360_launcher.cc:744",
+  "field": "drawn"
+ },
+ {
+  "en": "Not prepared yet",
+  "where": "xps360_launcher.cc:835",
+  "field": ""
+ },
+ {
+  "en": "Preparing... {}%",
+  "where": "xps360_launcher.cc:839",
+  "field": "pattern"
+ },
+ {
+  "en": "Ready",
+  "where": "xps360_launcher.cc:849",
+  "field": ""
+ },
+ {
+  "en": "Not prepared",
+  "where": "xps360_launcher.cc:852",
+  "field": ""
+ },
+ {
+  "en": "{} disc images",
+  "where": "xps360_launcher.cc:883",
+  "field": "pattern"
+ },
+ {
+  "en": "install disc used in place",
+  "where": "xps360_launcher.cc:887",
+  "field": ""
+ },
+ {
+  "en": "Resolution {}",
+  "where": "xps360_launcher.cc:888",
+  "field": "pattern"
+ },
+ {
+  "en": "Options",
+  "where": "xps360_launcher.cc:927",
+  "field": ""
+ },
+ {
+  "en": "Resolution (this game)",
+  "where": "xps360_launcher.cc:936",
+  "field": ""
+ },
+ {
+  "en": "Resolution (every game)",
+  "where": "xps360_launcher.cc:937",
+  "field": ""
+ },
+ {
+  "en": "Higher is sharper and needs more GPU time. Used at the next start.",
+  "where": "xps360_launcher.cc:967",
+  "field": ""
+ },
+ {
+  "en": "Up/Down choose    Left/Right change    Circle or Triangle close",
+  "where": "xps360_launcher.cc:970",
+  "field": ""
+ },
+ {
+  "en": "Start",
+  "where": "xps360_launcher.cc:988",
+  "field": ""
+ },
+ {
+  "en": "Xbox 360 games on PS5",
+  "where": "xps360_launcher.cc:1008",
+  "field": ""
+ },
+ {
+  "en": "Could not start the game",
+  "where": "xps360_launcher.cc:1017",
+  "field": "drawn"
+ },
+ {
+  "en": "Starting",
+  "where": "xps360_launcher.cc:1023",
+  "field": ""
+ },
+ {
+  "en": "The app could not restart itself (error {:08X}). Close XPS360 and open it again: the game starts.",
+  "where": "xps360_launcher.cc:1231",
+  "field": "pattern"
+ },
+ {
+  "en": "this game's launcher choice",
+  "where": "xps360_launcher.cc:1242",
+  "field": ""
+ },
+ {
+  "en": "launcher default for all games",
+  "where": "xps360_launcher.cc:1246",
+  "field": ""
+ },
+ {
+  "en": "built-in default",
+  "where": "xps360_launcher.cc:1249",
+  "field": ""
+ },
+ {
+  "en": "The app could not restart itself.",
+  "where": "xps360_launcher.cc:1365",
+  "field": ""
+ },
+ {
+  "en": "Games on Demand",
+  "where": "xps360_library.cc:570",
+  "field": ""
+ },
+ {
+  "en": "Installed game",
+  "where": "xps360_library.cc:571",
+  "field": ""
+ },
+ {
+  "en": "Arcade",
+  "where": "xps360_library.cc:572",
+  "field": ""
+ },
+ {
+  "en": "Demo",
+  "where": "xps360_library.cc:573",
+  "field": ""
+ },
+ {
+  "en": "Indie game",
+  "where": "xps360_library.cc:575",
+  "field": ""
+ },
+ {
+  "en": "Package",
+  "where": "xps360_library.cc:576",
+  "field": ""
+ },
+ {
+  "en": "That is not a game XPS360 can start.",
+  "where": "xps360_library.cc:834",
+  "field": "message"
+ },
+ {
+  "en": "It is not in the library list.",
+  "where": "xps360_library.cc:897",
+  "field": "message"
+ },
+ {
+  "en": "Japanese",
+  "where": "xps360_lang.h:37",
+  "field": ""
+ },
+ {
+  "en": "German",
+  "where": "xps360_lang.h:38",
+  "field": ""
+ },
+ {
+  "en": "French",
+  "where": "xps360_lang.h:39",
+  "field": ""
+ },
+ {
+  "en": "Spanish",
+  "where": "xps360_lang.h:40",
+  "field": ""
+ },
+ {
+  "en": "Italian",
+  "where": "xps360_lang.h:41",
+  "field": ""
+ },
+ {
+  "en": "Korean",
+  "where": "xps360_lang.h:42",
+  "field": ""
+ },
+ {
+  "en": "Traditional Chinese",
+  "where": "xps360_lang.h:44",
+  "field": ""
+ },
+ {
+  "en": "Portuguese",
+  "where": "xps360_lang.h:45",
+  "field": ""
+ },
+ {
+  "en": "Polish",
+  "where": "xps360_lang.h:46",
+  "field": ""
+ },
+ {
+  "en": "Russian",
+  "where": "xps360_lang.h:48",
+  "field": ""
+ },
+ {
+  "en": "Swedish",
+  "where": "xps360_lang.h:49",
+  "field": ""
+ },
+ {
+  "en": "Turkish",
+  "where": "xps360_lang.h:50",
+  "field": ""
+ },
+ {
+  "en": "Norwegian",
+  "where": "xps360_lang.h:51",
+  "field": ""
+ },
+ {
+  "en": "Dutch",
+  "where": "xps360_lang.h:52",
+  "field": ""
+ },
+ {
+  "en": "Simplified Chinese",
+  "where": "xps360_lang.h:54",
+  "field": ""
+ },
+ {
+  "en": "Auto",
+  "where": "xps360_lang.h:97",
+  "field": ""
+ },
+ {
+  "en": "United Arab Emirates",
+  "where": "xps360_lang.h:121",
+  "field": ""
+ },
+ {
+  "en": "Albania",
+  "where": "xps360_lang.h:121",
+  "field": ""
+ },
+ {
+  "en": "Armenia",
+  "where": "xps360_lang.h:122",
+  "field": ""
+ },
+ {
+  "en": "Argentina",
+  "where": "xps360_lang.h:122",
+  "field": ""
+ },
+ {
+  "en": "Austria",
+  "where": "xps360_lang.h:122",
+  "field": ""
+ },
+ {
+  "en": "Australia",
+  "where": "xps360_lang.h:123",
+  "field": ""
+ },
+ {
+  "en": "Azerbaijan",
+  "where": "xps360_lang.h:123",
+  "field": ""
+ },
+ {
+  "en": "Belgium",
+  "where": "xps360_lang.h:123",
+  "field": ""
+ },
+ {
+  "en": "Bulgaria",
+  "where": "xps360_lang.h:124",
+  "field": ""
+ },
+ {
+  "en": "Bahrain",
+  "where": "xps360_lang.h:124",
+  "field": ""
+ },
+ {
+  "en": "Brunei",
+  "where": "xps360_lang.h:124",
+  "field": ""
+ },
+ {
+  "en": "Bolivia",
+  "where": "xps360_lang.h:125",
+  "field": ""
+ },
+ {
+  "en": "Brazil",
+  "where": "xps360_lang.h:125",
+  "field": ""
+ },
+ {
+  "en": "Belarus",
+  "where": "xps360_lang.h:125",
+  "field": ""
+ },
+ {
+  "en": "Belize",
+  "where": "xps360_lang.h:126",
+  "field": ""
+ },
+ {
+  "en": "Canada",
+  "where": "xps360_lang.h:126",
+  "field": ""
+ },
+ {
+  "en": "Switzerland",
+  "where": "xps360_lang.h:126",
+  "field": ""
+ },
+ {
+  "en": "Chile",
+  "where": "xps360_lang.h:127",
+  "field": ""
+ },
+ {
+  "en": "China",
+  "where": "xps360_lang.h:127",
+  "field": ""
+ },
+ {
+  "en": "Colombia",
+  "where": "xps360_lang.h:127",
+  "field": ""
+ },
+ {
+  "en": "Costa Rica",
+  "where": "xps360_lang.h:128",
+  "field": ""
+ },
+ {
+  "en": "Czech Republic",
+  "where": "xps360_lang.h:128",
+  "field": ""
+ },
+ {
+  "en": "Germany",
+  "where": "xps360_lang.h:129",
+  "field": ""
+ },
+ {
+  "en": "Denmark",
+  "where": "xps360_lang.h:129",
+  "field": ""
+ },
+ {
+  "en": "Dominican Republic",
+  "where": "xps360_lang.h:130",
+  "field": ""
+ },
+ {
+  "en": "Algeria",
+  "where": "xps360_lang.h:130",
+  "field": ""
+ },
+ {
+  "en": "Ecuador",
+  "where": "xps360_lang.h:131",
+  "field": ""
+ },
+ {
+  "en": "Estonia",
+  "where": "xps360_lang.h:131",
+  "field": ""
+ },
+ {
+  "en": "Egypt",
+  "where": "xps360_lang.h:131",
+  "field": ""
+ },
+ {
+  "en": "Spain",
+  "where": "xps360_lang.h:132",
+  "field": ""
+ },
+ {
+  "en": "Finland",
+  "where": "xps360_lang.h:132",
+  "field": ""
+ },
+ {
+  "en": "Faroe Islands",
+  "where": "xps360_lang.h:132",
+  "field": ""
+ },
+ {
+  "en": "France",
+  "where": "xps360_lang.h:133",
+  "field": ""
+ },
+ {
+  "en": "United Kingdom",
+  "where": "xps360_lang.h:133",
+  "field": ""
+ },
+ {
+  "en": "Georgia",
+  "where": "xps360_lang.h:133",
+  "field": ""
+ },
+ {
+  "en": "Greece",
+  "where": "xps360_lang.h:134",
+  "field": ""
+ },
+ {
+  "en": "Guatemala",
+  "where": "xps360_lang.h:134",
+  "field": ""
+ },
+ {
+  "en": "Hong Kong",
+  "where": "xps360_lang.h:134",
+  "field": ""
+ },
+ {
+  "en": "Honduras",
+  "where": "xps360_lang.h:135",
+  "field": ""
+ },
+ {
+  "en": "Croatia",
+  "where": "xps360_lang.h:135",
+  "field": ""
+ },
+ {
+  "en": "Hungary",
+  "where": "xps360_lang.h:135",
+  "field": ""
+ },
+ {
+  "en": "Indonesia",
+  "where": "xps360_lang.h:136",
+  "field": ""
+ },
+ {
+  "en": "Ireland",
+  "where": "xps360_lang.h:136",
+  "field": ""
+ },
+ {
+  "en": "Israel",
+  "where": "xps360_lang.h:136",
+  "field": ""
+ },
+ {
+  "en": "India",
+  "where": "xps360_lang.h:137",
+  "field": ""
+ },
+ {
+  "en": "Iraq",
+  "where": "xps360_lang.h:137",
+  "field": ""
+ },
+ {
+  "en": "Iran",
+  "where": "xps360_lang.h:137",
+  "field": ""
+ },
+ {
+  "en": "Iceland",
+  "where": "xps360_lang.h:138",
+  "field": ""
+ },
+ {
+  "en": "Italy",
+  "where": "xps360_lang.h:138",
+  "field": ""
+ },
+ {
+  "en": "Jamaica",
+  "where": "xps360_lang.h:138",
+  "field": ""
+ },
+ {
+  "en": "Jordan",
+  "where": "xps360_lang.h:139",
+  "field": ""
+ },
+ {
+  "en": "Japan",
+  "where": "xps360_lang.h:139",
+  "field": ""
+ },
+ {
+  "en": "Kenya",
+  "where": "xps360_lang.h:139",
+  "field": ""
+ },
+ {
+  "en": "Kyrgyzstan",
+  "where": "xps360_lang.h:140",
+  "field": ""
+ },
+ {
+  "en": "Korea",
+  "where": "xps360_lang.h:140",
+  "field": ""
+ },
+ {
+  "en": "Kuwait",
+  "where": "xps360_lang.h:140",
+  "field": ""
+ },
+ {
+  "en": "Kazakhstan",
+  "where": "xps360_lang.h:141",
+  "field": ""
+ },
+ {
+  "en": "Lebanon",
+  "where": "xps360_lang.h:141",
+  "field": ""
+ },
+ {
+  "en": "Liechtenstein",
+  "where": "xps360_lang.h:142",
+  "field": ""
+ },
+ {
+  "en": "Lithuania",
+  "where": "xps360_lang.h:142",
+  "field": ""
+ },
+ {
+  "en": "Luxembourg",
+  "where": "xps360_lang.h:143",
+  "field": ""
+ },
+ {
+  "en": "Latvia",
+  "where": "xps360_lang.h:143",
+  "field": ""
+ },
+ {
+  "en": "Libya",
+  "where": "xps360_lang.h:143",
+  "field": ""
+ },
+ {
+  "en": "Morocco",
+  "where": "xps360_lang.h:144",
+  "field": ""
+ },
+ {
+  "en": "Monaco",
+  "where": "xps360_lang.h:144",
+  "field": ""
+ },
+ {
+  "en": "North Macedonia",
+  "where": "xps360_lang.h:144",
+  "field": ""
+ },
+ {
+  "en": "Mongolia",
+  "where": "xps360_lang.h:145",
+  "field": ""
+ },
+ {
+  "en": "Macao",
+  "where": "xps360_lang.h:145",
+  "field": ""
+ },
+ {
+  "en": "Maldives",
+  "where": "xps360_lang.h:145",
+  "field": ""
+ },
+ {
+  "en": "Mexico",
+  "where": "xps360_lang.h:146",
+  "field": ""
+ },
+ {
+  "en": "Malaysia",
+  "where": "xps360_lang.h:146",
+  "field": ""
+ },
+ {
+  "en": "Nicaragua",
+  "where": "xps360_lang.h:146",
+  "field": ""
+ },
+ {
+  "en": "Netherlands",
+  "where": "xps360_lang.h:147",
+  "field": ""
+ },
+ {
+  "en": "Norway",
+  "where": "xps360_lang.h:147",
+  "field": ""
+ },
+ {
+  "en": "New Zealand",
+  "where": "xps360_lang.h:147",
+  "field": ""
+ },
+ {
+  "en": "Oman",
+  "where": "xps360_lang.h:148",
+  "field": ""
+ },
+ {
+  "en": "Panama",
+  "where": "xps360_lang.h:148",
+  "field": ""
+ },
+ {
+  "en": "Peru",
+  "where": "xps360_lang.h:148",
+  "field": ""
+ },
+ {
+  "en": "Philippines",
+  "where": "xps360_lang.h:149",
+  "field": ""
+ },
+ {
+  "en": "Pakistan",
+  "where": "xps360_lang.h:149",
+  "field": ""
+ },
+ {
+  "en": "Poland",
+  "where": "xps360_lang.h:149",
+  "field": ""
+ },
+ {
+  "en": "Puerto Rico",
+  "where": "xps360_lang.h:150",
+  "field": ""
+ },
+ {
+  "en": "Portugal",
+  "where": "xps360_lang.h:150",
+  "field": ""
+ },
+ {
+  "en": "Paraguay",
+  "where": "xps360_lang.h:150",
+  "field": ""
+ },
+ {
+  "en": "Qatar",
+  "where": "xps360_lang.h:151",
+  "field": ""
+ },
+ {
+  "en": "Romania",
+  "where": "xps360_lang.h:151",
+  "field": ""
+ },
+ {
+  "en": "Russia",
+  "where": "xps360_lang.h:151",
+  "field": ""
+ },
+ {
+  "en": "Saudi Arabia",
+  "where": "xps360_lang.h:152",
+  "field": ""
+ },
+ {
+  "en": "Sweden",
+  "where": "xps360_lang.h:152",
+  "field": ""
+ },
+ {
+  "en": "Singapore",
+  "where": "xps360_lang.h:152",
+  "field": ""
+ },
+ {
+  "en": "Slovenia",
+  "where": "xps360_lang.h:153",
+  "field": ""
+ },
+ {
+  "en": "Slovakia",
+  "where": "xps360_lang.h:153",
+  "field": ""
+ },
+ {
+  "en": "El Salvador",
+  "where": "xps360_lang.h:153",
+  "field": ""
+ },
+ {
+  "en": "Syria",
+  "where": "xps360_lang.h:154",
+  "field": ""
+ },
+ {
+  "en": "Thailand",
+  "where": "xps360_lang.h:154",
+  "field": ""
+ },
+ {
+  "en": "Tunisia",
+  "where": "xps360_lang.h:154",
+  "field": ""
+ },
+ {
+  "en": "Turkey",
+  "where": "xps360_lang.h:155",
+  "field": ""
+ },
+ {
+  "en": "Trinidad and Tobago",
+  "where": "xps360_lang.h:155",
+  "field": ""
+ },
+ {
+  "en": "Taiwan",
+  "where": "xps360_lang.h:156",
+  "field": ""
+ },
+ {
+  "en": "Ukraine",
+  "where": "xps360_lang.h:156",
+  "field": ""
+ },
+ {
+  "en": "United States",
+  "where": "xps360_lang.h:156",
+  "field": ""
+ },
+ {
+  "en": "Uruguay",
+  "where": "xps360_lang.h:157",
+  "field": ""
+ },
+ {
+  "en": "Uzbekistan",
+  "where": "xps360_lang.h:157",
+  "field": ""
+ },
+ {
+  "en": "Venezuela",
+  "where": "xps360_lang.h:157",
+  "field": ""
+ },
+ {
+  "en": "Vietnam",
+  "where": "xps360_lang.h:158",
+  "field": ""
+ },
+ {
+  "en": "Yemen",
+  "where": "xps360_lang.h:158",
+  "field": ""
+ },
+ {
+  "en": "South Africa",
+  "where": "xps360_lang.h:158",
+  "field": ""
+ },
+ {
+  "en": "NTSC-J (Japan)",
+  "where": "xps360_lang.h:202",
+  "field": ""
+ },
+ {
+  "en": "NTSC-J (China)",
+  "where": "xps360_lang.h:203",
+  "field": ""
+ },
+ {
+  "en": "PAL (Australia, New Zealand)",
+  "where": "xps360_lang.h:205",
+  "field": ""
+ },
+ {
+  "en": "Other",
+  "where": "xps360_lang.h:206",
+  "field": ""
+ },
+ {
+  "en": "Not known",
+  "where": "xps360_lang.h:207",
+  "field": ""
+ },
+ {
+  "en": "the Arabic text in the dashboard, Guide and launcher",
+  "where": "options.cc:799",
+  "field": ""
+ },
+ {
+  "en": "home",
+  "where": "metro_home.cc:369",
+  "field": "title"
+ },
+ {
+  "en": "games",
+  "where": "metro_home.cc:369",
+  "field": "title"
+ },
+ {
+  "en": "settings",
+  "where": "metro_home.cc:369",
+  "field": "title"
+ },
+ {
+  "en": " Your TV reports 120 Hz.",
+  "where": "metro_pages.inc:1203",
+  "field": "help"
+ },
+ {
+  "en": " Your TV does not report 120 Hz: games stay at 60 Hz.",
+  "where": "metro_pages.inc:1206",
+  "field": "help"
+ },
+ {
+  "en": "Left bumper",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "Right bumper",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "Left trigger",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "Right trigger",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "Left stick click",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "Right stick click",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "D-pad up",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "D-pad down",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "D-pad left",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "D-pad right",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "Guide",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "button",
+  "where": "dualsense_input_ps5.cc:366",
+  "field": "item"
+ },
+ {
+  "en": "the community game patches in Game Options > Patches (off until you turn one on), shipped as Xenia Edge ships them",
+  "where": "options.cc:789",
+  "field": ""
+ },
+ {
+  "en": "no licence file; each patch by its listed authors",
+  "where": "options.cc:788",
+  "field": ""
+ },
+ {
+  "en": "its own mapping",
+  "where": "metro_controller.inc:428",
+  "field": "sub"
+ },
+ {
+  "en": "Default mapping",
+  "where": "metro_controller.inc:428",
+  "field": "sub"
+ },
+ {
+  "en": "as the game draws it",
+  "where": "metro_picture.inc:34",
+  "field": "choice"
+ },
+ {
+  "en": "darker",
+  "where": "metro_picture.inc:35",
+  "field": "choice"
+ },
+ {
+  "en": "brighter",
+  "where": "metro_picture.inc:36",
+  "field": "choice"
+ },
+ {
+  "en": "system",
+  "where": "metro_styles.inc:640",
+  "field": "title"
+ }
+]

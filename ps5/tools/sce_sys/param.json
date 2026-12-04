@@ -10,7 +10,7 @@
   "conceptId": "36000",
   "contentBadgeType": 1,
   "contentId": "UP9000-PPSA36000_00-XPS360PROBE00000",
-  "contentVersion": "01.100.000",
+  "contentVersion": "01.400.000",
   "downloadDataSize": 256,
   "gameIntent": {
     "permittedIntents": [
@@ -25,7 +25,7 @@
       "titleName": "XPS360 Probe"
     }
   },
-  "masterVersion": "01.10",
+  "masterVersion": "01.40",
   "pubtools": {
     "creationDate": "2026-11-13 00:00:00",
     "loudnessSnd0": "-28.00",

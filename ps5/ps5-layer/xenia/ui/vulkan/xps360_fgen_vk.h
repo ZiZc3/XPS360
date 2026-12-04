@@ -20,7 +20,12 @@
 #include <vulkan/vulkan.h>
 
 // Instance-level, then device-level functions the library uses.
-#define XPS360_FGVK_INSTANCE(X) X(GetPhysicalDeviceMemoryProperties)
+// XPS360 lsfg: + what the Lossless Scaling and FSR 3 ports call.
+#define XPS360_FGVK_INSTANCE(X)        \
+  X(GetPhysicalDeviceMemoryProperties) \
+  X(GetPhysicalDeviceFormatProperties) \
+  X(GetPhysicalDeviceProperties)       \
+  X(GetDeviceProcAddr)
 #define XPS360_FGVK_DEVICE(X) \
   X(AllocateDescriptorSets)   \
   X(AllocateMemory)           \
@@ -30,7 +35,9 @@
   X(CmdBindPipeline)          \
   X(CmdClearColorImage)       \
   X(CmdDispatch)              \
+  X(CmdFillBuffer)            \
   X(CmdPipelineBarrier)       \
+  X(CmdResetQueryPool)        \
   X(CmdPushConstants)         \
   X(CmdWriteTimestamp)        \
   X(CreateBuffer)             \
@@ -40,6 +47,7 @@
   X(CreateImage)              \
   X(CreateImageView)          \
   X(CreatePipelineLayout)     \
+  X(CreateQueryPool)          \
   X(CreateSampler)            \
   X(CreateShaderModule)       \
   X(DestroyBuffer)            \
@@ -49,11 +57,13 @@
   X(DestroyImageView)         \
   X(DestroyPipeline)          \
   X(DestroyPipelineLayout)    \
+  X(DestroyQueryPool)         \
   X(DestroySampler)           \
   X(DestroyShaderModule)      \
   X(FreeMemory)               \
   X(GetBufferMemoryRequirements) \
   X(GetImageMemoryRequirements) \
+  X(GetQueryPoolResults)      \
   X(MapMemory)                \
   X(UnmapMemory)              \
   X(UpdateDescriptorSets)
@@ -72,6 +82,14 @@ bool Xps360FgenLoadVulkan(PFN_vkGetInstanceProcAddr get_instance_proc_addr,
 #ifdef XPS360_FGEN_LIBRARY_SOURCE
 // Only in the library's own sources (xps360_fgen_lib_*.cc).
 #define vkGetPhysicalDeviceMemoryProperties xps360_fgvk_GetPhysicalDeviceMemoryProperties
+#define vkGetPhysicalDeviceFormatProperties xps360_fgvk_GetPhysicalDeviceFormatProperties
+#define vkGetPhysicalDeviceProperties xps360_fgvk_GetPhysicalDeviceProperties
+#define vkGetDeviceProcAddr xps360_fgvk_GetDeviceProcAddr
+#define vkCmdFillBuffer xps360_fgvk_CmdFillBuffer
+#define vkCmdResetQueryPool xps360_fgvk_CmdResetQueryPool
+#define vkCreateQueryPool xps360_fgvk_CreateQueryPool
+#define vkDestroyQueryPool xps360_fgvk_DestroyQueryPool
+#define vkGetQueryPoolResults xps360_fgvk_GetQueryPoolResults
 #define vkAllocateDescriptorSets xps360_fgvk_AllocateDescriptorSets
 #define vkAllocateMemory xps360_fgvk_AllocateMemory
 #define vkBindBufferMemory xps360_fgvk_BindBufferMemory

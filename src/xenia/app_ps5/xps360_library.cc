@@ -8,6 +8,7 @@
  */
 
 #include "xenia/app_ps5/xps360_library.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <errno.h>
@@ -976,15 +977,15 @@ std::string DriveName(const std::string& path, std::string* drive_root) {
   if (path.rfind("/mnt/usb", 0) == 0) {
     const size_t e = num(8);
     if (drive_root) *drive_root = path.substr(0, e);
-    return "USB drive " + std::to_string(std::atoi(path.c_str() + 8) + 1);
+    return xps360::xui::i18n::TF("USB drive {}", std::atoi(path.c_str() + 8) + 1);  // XPS360 lang
   }
   if (path.rfind("/mnt/ext", 0) == 0) {
     const size_t e = num(8);
     if (drive_root) *drive_root = path.substr(0, e);
-    return "Extended storage " + std::to_string(std::atoi(path.c_str() + 8) + 1);
+    return xps360::xui::i18n::TF("Extended storage {}", std::atoi(path.c_str() + 8) + 1);
   }
   if (drive_root) *drive_root = "/data";
-  return "Internal storage";
+  return xps360::xui::i18n::T("Internal storage");
 }
 
 }  // namespace xps360::launcher

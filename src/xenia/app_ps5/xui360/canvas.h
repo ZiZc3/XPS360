@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "xenia/app_ps5/xui360/renderer.h"
 
@@ -41,6 +43,18 @@ class Canvas {
  public:
   Canvas(DrawList& list, float target_height);
   float unit() const { return unit_; }  // render pixels per reference unit
+  // XPS360 lang: right-to-left layout (Arabic): every x is mirrored around
+  // the middle of the 1280-unit reference width and text aligns from the
+  // other side; pictures, icons and glyphs keep their own direction. On by
+  // default in Arabic (i18n::Rtl()); the performance overlay and the
+  // on-screen keyboard turn it off.
+  void SetMirror(bool m) { mirror_ = m; }
+  // The reference width mirrored around (1280 at 16:9; the Guide's own).
+  void SetMirrorWidth(float w) { ref_w_ = w; }
+  // XPS360 lang: rasterises the app language's glyphs on a thread of its
+  // own (the first canvas of a process does it; a language change again).
+  static void Prewarm();
+  bool mirror() const { return mirror_; }
   void SetOpacity(float o) { opacity_ = o; }
   float opacity() const { return opacity_; }
   // XPS360 bg: a factor on everything drawn (opacity() stays the page's own
@@ -116,6 +130,16 @@ class Canvas {
                   float max_w, int max_lines, Color c, const std::string& utf8);
   static std::string Fit(Font font, float size, const std::string& utf8,
                          float max_w);
+  // XPS360 lang: Text / TextWrapped / Measure / Fit look the whole string up
+  // in the app language's table (i18n::Draw); these draw it as given.
+  float TextRaw(Font font, float size, float x, float y, Color c,
+                std::string_view utf8, float align = 0, float max_w = 0,
+                float softness = 1.0f);
+  static float MeasureRaw(Font font, float size, std::string_view utf8);
+  static std::string FitRaw(Font font, float size, std::string_view utf8, float max_w);
+  // The lines TextWrapped draws |text| (already in the app language) as.
+  static std::vector<std::string> WrapLines(Font font, float size, std::string_view text,
+                                            float max_w, int max_lines);
 
  private:
   void Quad(TextureId tex, Kind kind, float x0, float y0, float x1, float y1,
@@ -124,7 +148,14 @@ class Canvas {
 
   void QuadUV4(TextureId tex, Kind kind, float x0, float y0, float x1,
                float y1, const float uv[8], uint32_t color, const float p[4]);
-  float X(float x) const { return (x * xf_.sx + xf_.tx) * unit_; }
+  float X(float x) const {
+    const float r = x * xf_.sx + xf_.tx;
+    return (mirror_ ? ref_w_ - r : r) * unit_;
+  }
+  // XPS360 lang: corners (TL, TR, BR, BL) of a mirrored shape.
+  void Corners(const Color in[4], uint32_t out[4]) const;
+  void GlyphRun(Font font, float px_x, float px_y, float base_x, float base_y,
+                uint32_t color, float softness, std::string_view utf8);
   float Y(float y) const { return (y * xf_.sy + xf_.ty) * unit_; }
   float L(float l) const { return l * std::min(xf_.sx, xf_.sy) * unit_; }
 
@@ -133,6 +164,8 @@ class Canvas {
   float opacity_ = 1.0f;
   float fade_ = 1.0f;  // XPS360 bg
   Xform xf_;
+  bool mirror_ = false;  // XPS360 lang
+  float ref_w_ = 1280.0f;
 };
 
 }  // namespace xps360::xui

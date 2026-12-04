@@ -134,6 +134,14 @@ DEFINE_bool(ps5_way3_vperm_xor, true,
             "is XOR 3 instead of swapping both inputs and the result "
             "(4 shuffles fewer per vperm, same bytes).",
             "XPS360");
+// XPS360 eh1 >>>
+DEFINE_bool(ps5_w3_catch_jit, true,
+            "XPS360 eh1: way 3 leaves functions with a C++ try/catch (or an "
+            "SEH __try), and the callers of RtlUnwind, on the JIT, so an "
+            "exception's unwind can land in them (Torchlight). false: as "
+            "before eh1.",
+            "XPS360");
+// XPS360 eh1 <<<
 // XPS360 cpn: native share early in a FIRST launch (no caches needed). All
 // OFF: with every switch off the compile threads behave as before cpn.
 DEFINE_bool(ps5_cpn_meter, false,
@@ -932,6 +940,105 @@ uint8_t Kind(xe::Memory* memory, uint32_t address) {
   return kind;
 }
 }  // namespace f3sj
+// XPS360 eh1 >>>
+
+// XPS360 eh1: C++ exceptions (GitHub issue #6, Torchlight 58410A7E stuck at
+// its logo from about the second launch). A throw ends in RtlUnwind, which
+// continues the guest at the catch's continuation inside the function that
+// holds the try block, past every frame in between - the same landing as a
+// longjmp (f3 above): the JIT finds that function's frame in its stackpoints
+// and unwinds the host stack to it; way-3 code keeps no such records, and a
+// native caller of RtlUnwind calls the kernel directly (6u) and goes on after
+// the call instead of at the catch. Torchlight's file probes throw (its
+// SAVE:\local_settings.txt is missing) and once the functions involved came
+// native from the pack the main thread crashed (read at 6 in 823A2228). So,
+// as for setjmp / longjmp, these stay on the JIT (everything in between stays
+// native, its frames are popped by the JIT's unwind):
+//   1 a function whose .pdata handler data is a C++ FuncInfo with try blocks
+//     (the catch continuation is in it),
+//   2 a function with another language handler (SEH __try/__except: the
+//     __except block is in it),
+//   3 a function that calls or branches to RtlUnwind / RtlUnwind2 (the C
+//     runtime's unwind helpers).
+// Functions with destructor-only cleanup (FuncInfo, no try blocks) stay
+// native: the unwinder only calls their cleanup, it never lands in them.
+// Every game (ps5_w3_catch_jit, default on; off: nothing here runs).
+// xboxkrnl_debug.cc (tools/patch_src_ps5.py eh1): 0 none, 1, 2 as above, for
+// a function starting at |address| (its .pdata length in *length).
+extern "C" int XPS360GuestFunctionCatchKind(uint32_t address, uint32_t* length);
+namespace eh1 {
+std::mutex g_lock;
+std::unordered_map<uint32_t, uint8_t> g_kind;
+std::unordered_map<uint32_t, bool> g_unwind_target;  // branch target -> RtlUnwind*
+uint32_t g_counts[4] = {};
+std::atomic<int> g_said{-1};
+// A call / branch target that is the RtlUnwind or RtlUnwind2 import.
+bool IsUnwindImport(uint32_t target) {
+  {
+    std::lock_guard<std::mutex> lock(g_lock);
+    auto it = g_unwind_target.find(target);
+    if (it != g_unwind_target.end()) return it->second;
+  }
+  bool yes = false;
+  if (way3tier::g_processor) {
+    if (xe::cpu::Function* f = way3tier::g_processor->LookupFunction(target)) {
+      yes = f->behavior() == xe::cpu::Function::Behavior::kExtern &&
+            (f->name() == "RtlUnwind" || f->name() == "RtlUnwind2");
+    }
+  }
+  std::lock_guard<std::mutex> lock(g_lock);
+  g_unwind_target[target] = yes;
+  return yes;
+}
+bool CallsUnwind(uint32_t address, uint32_t length) {
+  if (!way3tier::g_processor || !length || length > 0x40000) return false;
+  const uint8_t* code = way3tier::g_processor->memory()->TranslateVirtual<const uint8_t*>(address);
+  for (uint32_t off = 0; off < length; off += 4) {
+    const uint32_t w = xe::load_and_swap<uint32_t>(code + off);
+    if ((w & 0xFC000002u) != 0x48000000u) continue;  // b / bl, not absolute
+    int32_t li = int32_t(w & 0x03FFFFFCu);
+    if (li & 0x02000000) li -= 0x04000000;
+    if (IsUnwindImport(address + off + uint32_t(li))) return true;
+  }
+  return false;
+}
+bool LandsHere(uint32_t address) {
+  const int on = cvars::ps5_w3_catch_jit ? 1 : 0;
+  if (g_said.exchange(on, std::memory_order_relaxed) != on) {
+    XELOGI("XPS360 eh1: try/catch functions on the JIT: {} (ps5_w3_catch_jit)",
+           on ? "on" : "off");
+  }
+  if (!on || address < 0x80000000u) return false;
+  {
+    std::lock_guard<std::mutex> lock(g_lock);
+    auto it = g_kind.find(address);
+    if (it != g_kind.end()) return it->second != 0;
+  }
+  uint32_t length = 0;
+  int kind = XPS360GuestFunctionCatchKind(address, &length);
+  if (!kind && CallsUnwind(address, length)) kind = 3;
+  uint32_t total = 0, n = 0;
+  {
+    std::lock_guard<std::mutex> lock(g_lock);
+    if (!g_kind.emplace(address, uint8_t(kind)).second) return kind != 0;
+    if (kind) {
+      n = ++g_counts[kind];
+      total = g_counts[1] + g_counts[2] + g_counts[3];
+    }
+  }
+  if (kind && (n <= 12 || total % 50 == 0)) {
+    XELOGI("XPS360 eh1: {:08X} {}: stays on the JIT ({} so far: {} try/catch, {} SEH, "
+           "{} RtlUnwind callers)",
+           address,
+           kind == 1   ? "holds a C++ try/catch"
+           : kind == 2 ? "holds an SEH __try (other language handler)"
+                       : "calls RtlUnwind",
+           total, g_counts[1], g_counts[2], g_counts[3]);
+  }
+  return kind != 0;
+}
+}  // namespace eh1
+// XPS360 eh1 <<<
 
 //=============================================================================
 // HIR -> LLVM IR
@@ -978,6 +1085,15 @@ class Lowering {
         fn_ = nullptr;
         return nullptr;
       }
+      // XPS360 eh1 >>>
+      // XPS360 eh1: try/catch functions stay on the JIT (eh1 above).
+      if (eh1::LandsHere(self_)) {
+        error_ = "try / catch: an unwind needs the JIT's frame records";
+        fn_->eraseFromParent();
+        fn_ = nullptr;
+        return nullptr;
+      }
+      // XPS360 eh1 <<<
     }
     // Run 50: a function that changes or reads the FP environment (rounding
     // mode, NJM, exception flags) is compiled as strict FP: LLVM may then not
@@ -3552,6 +3668,9 @@ void StoreParked(uint32_t address, NativeFunc* fn) {
 // the real function is translatable (DefineNative, the lazy tier, or the AOT
 // pass for a function the JIT defined), so parked code goes into g_pages now.
 NativeFunc* Ready(uint32_t address, bool publish) {
+  // XPS360 eh1 >>>
+  if (publish && eh1::LandsHere(address)) return nullptr;  // XPS360 eh1: JIT
+  // XPS360 eh1 <<<
   if (NativeFunc* f = Lookup(address)) return f;
   NativeFunc* f = LookupParked(address);
   if (f && publish) {
@@ -4108,6 +4227,10 @@ NativeFunc* LoadFromPack(uint32_t address, bool publish = true) {
     g_pack_misses.fetch_add(1, std::memory_order_relaxed);
     return nullptr;
   }
+  // XPS360 eh1 >>>
+  // XPS360 eh1: a try/catch function from an older pack stays on the JIT.
+  if (eh1::LandsHere(address)) return nullptr;
+  // XPS360 eh1 <<<
   const auto l0 = std::chrono::steady_clock::now();
   const PackEntry& e = it->second;
   if (e.end < address || GuestXXH3(address, e.end) != e.hash) {
@@ -4187,6 +4310,9 @@ NativeFunc* BuildNative(xe::cpu::Module* mod, uint32_t address, uint32_t known_e
                         bool publish = true, bool pack_only = false) {
   hit = false;
   if (busy) *busy = false;
+  // XPS360 eh1 >>>
+  if (!pack_only && eh1::LandsHere(address)) return nullptr;  // XPS360 eh1: JIT
+  // XPS360 eh1 <<<
   // XPS360 cpn: a fast copy (tier0) or the full compile replacing one (up).
   const bool t0 = t_cpn_t0 && !pack_only && !t_cpn_up;
   auto keep_ready = [&](uint32_t a) { return !(t_cpn_up && CpnIsT0(a)); };

@@ -97,6 +97,7 @@ void Xps360ApplyLanguageRegion(uint32_t title_id, uint32_t game_region);
 
 DECLARE_bool(ps5_hide_xenia_ui);  // XPS360 5o (xam_ui.cc)
 DECLARE_bool(storage_request_timing);  // XPS360 7h (vfs/device.cc)
+DECLARE_int32(license_mask);  // XPS360 xbla2 (kernel/xam/xam_content.cc)
 #include "xenia/base/xps360_7h.h"  // XPS360 7h include
 #if XE_PLATFORM_PS5
 #include "xenia/base/xps360_gameclock.h"  // XPS360 dt-i include
@@ -3135,11 +3136,58 @@ X_STATUS Emulator::PrepareLaunch(const std::filesystem::path& path,
   }
 #if XE_PLATFORM_PS5  // XPS360 gfx options: module known, before shader storage
   xps360_gamefix::ApplyCvars(module->title_id(), module->hash().value_or(0));
+  // XPS360 ac2 apply: the GPU took occlusion_query before the game was known.
+  if (graphics_system_ && graphics_system_->command_processor()) {
+    graphics_system_->command_processor()->Xps360SyncZPDModeFromCvar();
+  }
   // XPS360 lang: the language / region the game reads (xconfig.cc).
   xe::kernel::Xps360ApplyLanguageRegion(
       module->title_id(),
       module->xex_module() ? module->xex_module()->xex_security_info()->region
                            : 0xFFFFFFFFu);
+  // XPS360 xbla2 (issue #11): an Arcade game runs as the full game in every
+  // form it is loaded from, not only from its STFS package file (that check,
+  // xps360_main.cc "Arcade package", reads the package's header before the
+  // start). A ZAR or an extracted folder has no package header - Rush'N
+  // Attack as a ZAR ran as its trial (no "Arcade package" line in its log).
+  // The sign is in the XEX itself: an Arcade executable may only run from a
+  // package (security info allowed media: package bits, no disc bits;
+  // Rush'n Attack, Ex-Patriot and Soulcalibur II HD: 18000000 = Xbox +
+  // Live-signed package), or it names no disc (execution info disc 0 of 0;
+  // a disc game is disc 1 of N). The second covers rebuilt executables
+  // (issue #12's Ex-Patriot ZAR: a re-signed XEX, media id 0, disc 0 / 0)
+  // whose media bits may have been changed. Decided
+  // here, after the XEX is loaded and before its first instruction, so the
+  // game's first XamContentGetLicenseMask already sees it. License bit 0 is
+  // the full game (as Edge's own option text says; all bits on "could lead
+  // to undefined behaviour"). A license_mask line in any settings file wins.
+  if (auto* xm = module->xex_module();
+      xm && xm->xex_header() && !kernel::IsSystemTitle(module->title_id())) {
+    const xex2_header* h = xm->xex_header();
+    if (auto meta = vfs::ExtractXexMetadata(
+            reinterpret_cast<const uint8_t*>(h), size_t(h->header_size))) {
+      const bool package_only = meta->RunsFromPackageOnly();
+      const bool no_disc = !meta->disc_count;
+      if (package_only || no_disc) {
+        const char* why = package_only ? "runs from a package only"
+                                       : "no disc number";
+        if (const auto* u = xps360_gamefix::UserSet("license_mask")) {
+          XELOGI("XPS360 xbla: Arcade title {:08X} (XEX allowed media {:08X}, "
+                 "disc {} of {}: {}): license_mask {} kept (set in {})",
+                 module->title_id(), meta->allowed_media_types,
+                 meta->disc_number, meta->disc_count, why,
+                 int32_t(cvars::license_mask), u->file);
+        } else {
+          cvars::license_mask = int32_t(uint32_t(cvars::license_mask) | 1u);
+          XELOGI("XPS360 xbla: Arcade title {:08X} (XEX allowed media {:08X}, "
+                 "disc {} of {}: {}): license_mask {:X} (full game)",
+                 module->title_id(), meta->allowed_media_types,
+                 meta->disc_number, meta->disc_count, why,
+                 uint32_t(cvars::license_mask));
+        }
+      }
+    }
+  }
 #endif
   // A XeFu build calls into the modules it imports from without checking they
   // loaded.

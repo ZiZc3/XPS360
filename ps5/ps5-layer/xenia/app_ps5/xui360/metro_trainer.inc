@@ -43,8 +43,8 @@ std::string TrainerTuText(const std::vector<int>& tus) {
   std::string out;
   for (int t : tus) {
     out += out.empty() ? "" : ", ";
-    out += t == 0 ? std::string("the disc without a title update")
-                  : "title update " + std::to_string(t);
+    out += t == 0 ? i18n::T(std::string("the disc without a title update"))
+                  : TF("title update {}", t);
   }
   return out;
 }
@@ -101,16 +101,16 @@ void MetroHome::TrainerRows(std::vector<Row>& rows, const Game& g,
       rows.push_back(std::move(r));
     } else if (repo.answered) {
       rows.push_back(info("No trainer for this game", "",
-                          fmt::format("The Aurora trainer pack on GitHub has none for "
-                                      "title {:08X}. Your own Aurora trainer "
-                                      "goes into {}.",
+                          TF("The Aurora trainer pack on GitHub has none for "
+                             "title {:08X}. Your own Aurora trainer "
+                             "goes into {}.",
                                       tid, folder)));
     } else {
       rows.push_back(info("Trainer pack not reachable", "",
-                          fmt::format("GitHub did not answer ({}). This page asks "
-                                      "again the next time it opens. Your own Aurora "
-                                      "trainer goes into {}.",
-                                      repo.error.empty() ? "offline" : repo.error,
+                          TF("GitHub did not answer ({}). This page asks "
+                             "again the next time it opens. Your own Aurora "
+                             "trainer goes into {}.",
+                             repo.error.empty() ? i18n::T(std::string("offline")) : repo.error,
                                       folder)));
     }
     return;
@@ -126,8 +126,8 @@ void MetroHome::TrainerRows(std::vector<Row>& rows, const Game& g,
   const tr::Info ti = tr::ReadTrainer(path);
   if (!ti.ok) {
     rows.push_back(info("Trainer not readable", ti.file,
-                        "This file is not a trainer XEX XPS360 can read (" + ti.error +
-                            "). Folder: " + folder + "."));
+                        TF("This file is not a trainer XEX XPS360 can read ({}). Folder: {}.",
+                           ti.error, folder)));
     return;
   }
   // XPS360 trv: a trainer for another title update stops itself in the game:
@@ -144,19 +144,19 @@ void MetroHome::TrainerRows(std::vector<Row>& rows, const Game& g,
   }
   const bool use = TrainerTomlRaw(file, "ps5_trainer") == "true";
   std::string about = ti.name.empty() ? ti.file : ti.name;
-  if (!ti.author.empty()) about += " by " + ti.author;
-  if (!ti.version.empty()) about += ", version " + ti.version;
+  if (!ti.author.empty()) about = TF("{} by {}", about, ti.author);
+  if (!ti.version.empty()) about = TF("{}, version {}", about, ti.version);
   const std::string tus = TrainerTuText(ti.tus);
   if (fit.ok) {
     Row r;
     r.kind = Row::kToggle;
     r.label = "Use trainer";
     r.on = use;
-    r.help = about + " (" + ti.file + "). Loads with the game so its cheats work; "
-             "the Guide (Settings > Game) switches them while you play." +
-             (tus.empty() ? std::string() : " Made for " + tus + ".") +
-             " While it is on, the game runs without the native CPU tier (it can "
-             "be slower). Used the next time the game starts.";
+    r.help = TF("{} ({}). Loads with the game so its cheats work; the Guide (Settings > "
+                "Game) switches them while you play.{} While it is on, the game runs "
+                "without the native CPU tier (it can be slower). Used the next time the "
+                "game starts.",
+                about, ti.file, tus.empty() ? std::string() : TF(" Made for {}.", tus));
     r.act = [file](Row& row) {
       std::thread([file, on = row.on] {
         std::lock_guard<std::mutex> lock(g_trainer_toml_mutex);
@@ -174,8 +174,9 @@ void MetroHome::TrainerRows(std::vector<Row>& rows, const Game& g,
       r.choices.push_back(files[i].substr(files[i].find_last_of('/') + 1));
       if (files[i] == path) r.choice = int(i);
     }
-    r.help = "Which of the trainers in " + folder + " the game loads (each is "
-             "made for one title update of the game).";
+    r.help = TF("Which of the trainers in {} the game loads (each is made for one title "
+                "update of the game).",
+                folder);
     const std::vector<std::string> names = r.choices;
     r.act = [this, file, names](Row& row) {
       const std::string pick = names[size_t(std::clamp(row.choice, 0, int(names.size()) - 1))];
@@ -185,7 +186,7 @@ void MetroHome::TrainerRows(std::vector<Row>& rows, const Game& g,
           options::SetSettingIn(file, "ps5_trainer_file", tr::TomlQuote(pick));
         }
         std::lock_guard<std::mutex> lock(page_mutex_);
-        page_messages_.push_back({"Trainer", pick + " is used from the next start.", true});
+        page_messages_.push_back({"Trainer", TF("{} is used from the next start.", pick), true});
       }).detach();
     };
     rows.push_back(std::move(r));
@@ -206,9 +207,9 @@ void MetroHome::TrainerRows(std::vector<Row>& rows, const Game& g,
     for (const auto& [name, on] : choices) {
       if (name == c.name) r.on = on;
     }
-    r.help = "A cheat of " + about + ". Off unless you turn it on; on from the "
-             "next start (Use trainer turns on with it). The Guide switches it "
-             "while you play.";
+    r.help = TF("A cheat of {}. Off unless you turn it on; on from the next start (Use "
+                "trainer turns on with it). The Guide switches it while you play.",
+                about);
     const std::string name = c.name;
     r.act = [this, file, name](Row& row) {
       std::thread([this, file, name, on = row.on] {
@@ -264,16 +265,16 @@ void MetroHome::TrainerPackRow(std::vector<Row>& rows) {
   r.kind = Row::kAction;
   r.label = "Download Trainers Pack";
   r.value = running      ? std::string("Downloading\xE2\x80\xA6")
-            : ps.games > 0 ? fmt::format("Downloaded: {} games", ps.games)
+            : ps.games > 0 ? TF("Downloaded: {} games", ps.games)
                            : std::string();
-  r.help = fmt::format(
+  r.help = TF(
       "StonedModder's Aurora trainer pack on GitHub has cheats for {} games "
       "(about 40 MB). Downloads all of them into {}/<title id>; every game with "
       "one then shows its cheats in Game Options > Patches & DLCs > Cheats. Run it "
       "again to update: unchanged trainers are skipped. Your own trainers in those "
       "folders are never overwritten.",
       in_pack, tr::kRoot);
-  if (ps.games > 0) r.help += fmt::format("  Downloaded: {} games.", ps.games);
+  if (ps.games > 0) r.help = TF("{}  Downloaded: {} games.", r.help, ps.games);
   r.act = [this](Row&) { TrainerPackStart(); };
   rows.push_back(std::move(r));
 }
@@ -306,23 +307,23 @@ void MetroHome::TrainerPackTick() {
     const tr::PackResult res = tr::LastPackResult();
     std::string text;
     if (st == int(tr::PackStage::kDone)) {
-      text = fmt::format("Downloaded: {} games.", res.games_on_console);
+      text = TF("Downloaded: {} games.", res.games_on_console);
       std::string parts;
       auto add = [&parts](int n, const char* what) {
         if (!n) return;
-        parts += (parts.empty() ? "" : ", ") + std::to_string(n) + " " + what;
+        parts += (parts.empty() ? "" : ", ") + TF(what, n);
       };
-      add(res.fetched, "new");
-      add(res.updated, "updated");
-      add(res.unchanged, "unchanged");
-      add(res.kept_yours, "of your own kept");
-      add(res.failed, "failed");
-      if (!parts.empty()) text += " Trainers: " + parts + ".";
+      add(res.fetched, "{} new");
+      add(res.updated, "{} updated");
+      add(res.unchanged, "{} unchanged");
+      add(res.kept_yours, "{} of your own kept");
+      add(res.failed, "{} failed");
+      if (!parts.empty()) text = TF("{} Trainers: {}.", text, parts);
     } else if (st == int(tr::PackStage::kCancelled)) {
-      text = fmt::format("Stopped. {} trainers came in; Download Trainers Pack goes on from there.",
-                         res.fetched + res.updated);
+      text = TF("Stopped. {} trainers came in; Download Trainers Pack goes on from there.",
+                res.fetched + res.updated);
     } else {
-      text = "Not downloaded: " + res.error + ".";
+      text = TF("Not downloaded: {}.", res.error);
     }
     if (ours) {
       popup_->closing = true;
@@ -343,13 +344,13 @@ void MetroHome::TrainerPackTick() {
     text = "Asking GitHub for the list of trainers\xE2\x80\xA6";
   } else if (st == int(tr::PackStage::kChecking)) {
     prog = 0.05f * float(fd) / float(ft);
-    text = fmt::format("Checking the trainers on the console: {} of {}", fd, ft);
+    text = TF("Checking the trainers on the console: {} of {}", fd, ft);
   } else {
     prog = 0.05f + 0.95f * float(double(bd) / double(bt));
     text = pk.files_total.load() == 0
                ? std::string("Everything is up to date.")
-               : fmt::format("Downloading trainers: {} of {}   \xC2\xB7   {} %", fd,
-                             pk.files_total.load(), int(prog * 100));
+               : TF("Downloading trainers: {} of {}   \xC2\xB7   {} %", fd,
+                    pk.files_total.load(), int(prog * 100));
   }
   popup_->text = text;
   popup_->progress = prog;

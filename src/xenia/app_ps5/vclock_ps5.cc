@@ -53,7 +53,18 @@ DEFINE_bool(ps5_governor_fast_lock, true,
             "from 8 frames (~0.27 s at 30 fps) instead of 16 + 30 (~1.5 s).",
             "XPS360");
 
+DEFINE_bool(ps5_120hz_fps_patches, true,
+            "XPS360 120hz: 120 Hz output for a game that has an unlocked-FPS "
+            "game patch on (a patch named with FPS / frame rate, chosen in "
+            "Game Options > Patches) or frame generation on (XPS360 fg120), "
+            "when the TV takes it (as XPSemu's 'refresh: 120' and framegen "
+            "mods).",
+            "XPS360");
+
 extern "C" {
+
+// What the system said about 120 Hz: -2 not asked yet, else its answer.
+int xps360_tv_120hz_answer = -2;
 
 int __real_sceVideoOutOpen(int32_t user, int32_t bus, int32_t index,
                            const void* parameter);

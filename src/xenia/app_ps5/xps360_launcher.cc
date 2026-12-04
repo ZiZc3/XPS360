@@ -58,6 +58,9 @@
 #include "xenia/app_ps5/xps360_start.h"
 #include "xenia/app_ps5/xps360_titleinfo.h"
 #include "xenia/app_ps5/xui360/metro_home.h"  // ui1
+#include "xenia/app_ps5/xui360/glyph_cache.h"  // XPS360 lang
+#include "xenia/app_ps5/xui360/i18n.h"         // XPS360 lang
+#include "xenia/app_ps5/xui360/text_shape.h"   // XPS360 lang
 #include "xenia/base/cvar.h"
 #include "xenia/base/xps360_release.h"  // XPS360 rel1
 #include "xenia/base/filesystem.h"
@@ -116,6 +119,94 @@ extern const size_t Inter_VariableFont_opsz_wght_ttf_size;
 
 namespace xps360::launcher {
 namespace {
+
+namespace i18n = xps360::xui::i18n;  // XPS360 lang
+using i18n::TF;
+
+// XPS360 lang: a line as this launcher draws it: in the app language (no
+// markers); Arabic shaped and in visual order (ImGui draws left to right).
+std::string Ui(const std::string& s) {
+  std::string p = i18n::Plain(s);
+  if (i18n::Current() == i18n::kEnglish) return p;
+  std::vector<uint32_t> cps;
+  xps360::xui::shape::Decode(p, cps);
+  if (xps360::xui::shape::HasRtl(cps)) {
+    xps360::xui::shape::Visual(cps);
+  } else if (i18n::Rtl()) {
+    xps360::xui::shape::JoinPercent(cps);  // "50 %" -> "50%", as in Arabic text
+  }
+  // ImGui's fonts have no glyphs for the invisible format marks (direction
+  // marks, Thai word breaks): they would show as "?".
+  cps.erase(std::remove_if(cps.begin(), cps.end(),
+                           [](uint32_t c) {
+                             return (c >= 0x200B && c <= 0x200F) ||
+                                    (c >= 0x202A && c <= 0x202E) ||
+                                    (c >= 0x2060 && c <= 0x2069) || c == 0xFEFF;
+                           }),
+            cps.end());
+  return xps360::xui::shape::Encode(cps);
+}
+
+// XPS360 lang: right to left (Arabic) the launcher is drawn as usual and the
+// finished draw list is mirrored: every point x -> width - x, clip rects too.
+// Glyph and picture quads would come out back to front, so their texture
+// corners trade places again (the text itself is handed to ImGui reversed,
+// see Text(), so after the mirror it reads in its visual order).
+void MirrorDrawList(ImDrawList* dl, float width) {
+  ImDrawVert* v = dl->VtxBuffer.Data;
+  for (int i = 0; i < dl->VtxBuffer.Size; ++i) v[i].pos.x = width - v[i].pos.x;
+  for (ImDrawCmd& c : dl->CmdBuffer) {
+    const float x0 = c.ClipRect.x, x1 = c.ClipRect.z;
+    c.ClipRect.x = width - x1;
+    c.ClipRect.z = width - x0;
+    const ImDrawIdx* idx = dl->IdxBuffer.Data + c.IdxOffset;
+    for (unsigned k = 0; k + 6 <= c.ElemCount;) {
+      const unsigned a = idx[k];
+      if (idx[k + 1] == a + 1 && idx[k + 2] == a + 2 && idx[k + 3] == a &&
+          idx[k + 4] == a + 2 && idx[k + 5] == a + 3) {
+        ImDrawVert* q = v + c.VtxOffset + a;
+        if (q[0].uv.x == q[3].uv.x && q[1].uv.x == q[2].uv.x && q[0].uv.x != q[1].uv.x &&
+            q[0].uv.y == q[1].uv.y && q[2].uv.y == q[3].uv.y) {
+          std::swap(q[0].uv.x, q[1].uv.x);
+          std::swap(q[3].uv.x, q[2].uv.x);
+          k += 6;
+          continue;
+        }
+      }
+      k += 3;
+    }
+  }
+}
+
+// XPS360 lang: the glyphs the app language needs beyond Inter (Inter has
+// Latin, Greek, Cyrillic, Vietnamese): the family to merge and its ranges.
+int LauncherFamily() {
+  namespace g = xps360::xui::glyphs;
+  switch (i18n::Current()) {
+    case i18n::kChineseSimplified:
+    case i18n::kChineseTraditional: return g::kChinese;
+    case i18n::kJapanese: return g::kJapanese;
+    case i18n::kKorean: return g::kKorean;
+    case i18n::kThai: return g::kThai;
+    case i18n::kArabic: return g::kArabic;
+    default: return -1;
+  }
+}
+const ImWchar* LauncherRanges() {
+  static ImVector<ImWchar> ranges;
+  if (!ranges.empty()) return ranges.Data;
+  ImFontGlyphRangesBuilder b;
+  i18n::ForEachCurrentLine(
+      [](const char* line, void* user) {
+        static_cast<ImFontGlyphRangesBuilder*>(user)->AddText(line);
+      },
+      &b);
+  static const ImWchar extra[] = {0x0600, 0x06FF, 0x0E00, 0x0E7F, 0xFB50, 0xFDFF,
+                                  0xFE70, 0xFEFF, 0x3000, 0x30FF, 0xFF01, 0xFF60, 0};
+  b.AddRanges(extra);
+  b.BuildRanges(&ranges);
+  return ranges.Data;
+}
 
 // ============================================================ CPU picture
 // The launcher's draw list, copied at the end of a frame, drawn on the CPU
@@ -233,18 +324,42 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
       : ImGuiDialog(drawer) {
     // Our own text sizes in the atlas before the drawer makes its texture.
     ImGuiIO& io = GetIO();
-    static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2010, 0x2027,
-                                     0x2122, 0x2122, 0};
+    // XPS360 lang: English as before; other languages get Inter's other
+    // Latin, Greek, Cyrillic and Vietnamese, plus their own script's font
+    // merged in (the PS5's system font; Arabic: Cairo).
+    static const ImWchar ranges_en[] = {0x0020, 0x00FF, 0x2010, 0x2027,
+                                        0x2122, 0x2122, 0};
+    static const ImWchar ranges_more[] = {0x0020, 0x024F, 0x0300, 0x036F, 0x0370, 0x03FF,
+                                          0x0400, 0x04FF, 0x1E00, 0x1EFF, 0x2010, 0x2027,
+                                          0x2122, 0x2122, 0};
+    const bool english = i18n::Current() == i18n::kEnglish;
+    const ImWchar* ranges = english ? ranges_en : ranges_more;
+    const uint8_t* extra_data = nullptr;
+    size_t extra_size = 0;
+    const int family = LauncherFamily();
+    if (family >= 0 && !xps360::xui::glyphs::FontData(family, 1, &extra_data, &extra_size)) {
+      extra_data = nullptr;
+    }
     ImFontConfig cfg;
     cfg.FontDataOwnedByAtlas = false;
     cfg.OversampleH = 2;
     cfg.OversampleV = 1;
     auto add = [&](float px) {
-      return io.Fonts->AddFontFromMemoryTTF(
+      ImFont* f = io.Fonts->AddFontFromMemoryTTF(
           const_cast<unsigned char*>(
               xe::ui::embedded_font::Inter_VariableFont_opsz_wght_ttf_data),
           int(xe::ui::embedded_font::Inter_VariableFont_opsz_wght_ttf_size), px,
           &cfg, ranges);
+      if (extra_data) {
+        ImFontConfig m;
+        m.FontDataOwnedByAtlas = false;
+        m.MergeMode = true;
+        m.OversampleH = 1;
+        m.OversampleV = 1;
+        io.Fonts->AddFontFromMemoryTTF(const_cast<uint8_t*>(extra_data), int(extra_size),
+                                       px, &m, LauncherRanges());
+      }
+      return f;
     };
     font_big_ = add(72.0f);
     font_mid_ = add(40.0f);
@@ -379,6 +494,7 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
         if (!games_.empty()) selected_key_ = games_[selected_].key;  // 5r
       }
       if (state != State::kBrowse) DrawStarting(dl, ds, s, state, error);
+      if (i18n::Rtl()) MirrorDrawList(dl, ds.x);  // XPS360 lang
       if (snapshot_wanted_.exchange(false)) Snap(dl, ds);
     }
     ImGui::End();
@@ -478,7 +594,9 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
     if (state != State::kBrowse) return;
     const bool left = (buttons & xe::hid::X_INPUT_GAMEPAD_DPAD_LEFT) || lx < -20000;
     const bool right = (buttons & xe::hid::X_INPUT_GAMEPAD_DPAD_RIGHT) || lx > 20000;
-    const int dir = left == right ? 0 : (left ? -1 : 1);
+    int dir = left == right ? 0 : (left ? -1 : 1);
+    // XPS360 lang: right to left the row runs leftwards: Left is the next game.
+    if (i18n::Rtl()) dir = -dir;
     // XPS360 8a: Triangle opens / closes the Options panel (Circle closes).
     const bool triangle = buttons & xe::hid::X_INPUT_GAMEPAD_Y;
     const bool circle = buttons & xe::hid::X_INPUT_GAMEPAD_B;
@@ -595,15 +713,35 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
   // ------------------------------------------------------------ drawing
   ImVec2 Text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col,
               const std::string& text, float max_w = 0, float align = 0) {
-    std::string t = text;
+    std::string t = Ui(text);  // XPS360 lang
     ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, t.c_str());
+    std::vector<uint32_t> cps;
+    xps360::xui::shape::Decode(t, cps);
+    // XPS360 lang: Arabic text (in visual order) is cut at its logical end,
+    // which is on the left.
+    const bool rtl_text = i18n::Rtl() && xps360::xui::shape::HasRtl(cps);
     if (max_w > 0 && sz.x > max_w) {
-      while (!t.empty() && sz.x > max_w) {
-        t.pop_back();
-        while (!t.empty() && (uint8_t(t.back()) & 0xC0) == 0x80) t.pop_back();
-        sz = font->CalcTextSizeA(size, FLT_MAX, 0, (t + "...").c_str());
+      while (!cps.empty() && sz.x > max_w) {
+        if (rtl_text) {
+          cps.erase(cps.begin());
+        } else {
+          cps.pop_back();
+        }
+        const std::string cut = xps360::xui::shape::Encode(cps);
+        sz = font->CalcTextSizeA(size, FLT_MAX, 0,
+                                 (rtl_text ? "..." + cut : cut + "...").c_str());
       }
-      t = Trim(t) + "...";
+      t = rtl_text ? "..." + Trim(xps360::xui::shape::Encode(cps))
+                   : Trim(xps360::xui::shape::Encode(cps)) + "...";
+      xps360::xui::shape::Decode(t, cps);
+    }
+    if (i18n::Rtl()) {  // XPS360 lang: back to front for MirrorDrawList
+      std::reverse(cps.begin(), cps.end());
+      for (uint32_t& c : cps) {  // arrows point the mirrored way
+        if (c == 0x25C0) c = 0x25B6; else if (c == 0x25B6) c = 0x25C0;
+        else if (c == 0x2190) c = 0x2192; else if (c == 0x2192) c = 0x2190;
+      }
+      t = xps360::xui::shape::Encode(cps);
     }
     pos.x -= sz.x * align;
     dl->AddText(font, size, pos, col, t.c_str());
@@ -651,7 +789,7 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
                       Rgba(kAccentR, kAccentG, kAccentB), 3 * s);
     const std::string count =
         games_.empty() ? std::string("no games")
-                       : fmt::format("{} of {}", selected_ + 1, games_.size());
+                       : TF("{} of {}", selected_ + 1, games_.size());
     Text(dl, font_small_, 26 * s, ImVec2(ds.x - 96 * s, 120 * s),
          Rgba(200, 230, 200, 0.85f), count, 0, 1.0f);
   }
@@ -708,8 +846,11 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
       dl->AddRectFilled(ImVec2(a0.x + 6 * s, a0.y + 8 * s),
                         ImVec2(a1.x + 6 * s, a1.y + 8 * s), Rgba(0, 0, 0, 0.30f),
                         10 * s);
+      // XPS360 lang: mirrored (Arabic) the picture is flipped back here.
+      const bool flip = i18n::Rtl();
       dl->AddImageRounded(reinterpret_cast<ImTextureID>(art.texture.get()), a0, a1,
-                          ImVec2(0, 0), ImVec2(1, 1), Rgba(255, 255, 255), 10 * s);
+                          ImVec2(flip ? 1.0f : 0.0f, 0), ImVec2(flip ? 0.0f : 1.0f, 1),
+                          Rgba(255, 255, 255), 10 * s);
     } else {
       // No icon (yet): the name's initials.
       std::string initials;
@@ -764,7 +905,7 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
         col = Rgba(200, 220, 200, 0.75f);
         break;
       case xps360::prepare::State::kPreparing: {
-        text = fmt::format("Preparing... {}%", ps.percent);
+        text = TF("Preparing... {}%", ps.percent);
         const float x0 = cx - size * 0.5f + 14 * s, x1 = cx + size * 0.5f - 14 * s;
         const float y0 = bottom - 12 * s, y1 = bottom - 6 * s;
         dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), Rgba(0, 0, 0, 0.45f), 3 * s);
@@ -801,19 +942,19 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
     Text(dl, font_mid_, 46 * s, ImVec2(x, 790 * s), Rgba(255, 255, 255), g.Name(),
          ds.x - 2 * x);
     std::string details;
-    if (g.title_id) details += fmt::format("Title ID {:08X}", g.title_id);
+    if (g.title_id) details += Ui(TF("Title ID {:08X}", g.title_id));
     auto add = [&](const std::string& part) {
-      details += details.empty() ? part : "   |   " + part;
+      details += details.empty() ? Ui(part) : "   |   " + Ui(part);
     };
     if (!g.exe_in_iso) {
       add("Game folder");
     } else if (g.discs > 1) {
-      add(fmt::format("{} disc images", g.discs));
+      add(TF("{} disc images", g.discs));
     } else {
       add(IsZar(g.exe_path) ? "Disc image (compressed)" : "Disc image");  // XPS360 zar
     }
     if (g.install_disc) add("install disc used in place");
-    add("Resolution " + ResolutionText(ScaleOf(g.key)));  // XPS360 8a
+    add(TF("Resolution {}", i18n::T(ResolutionText(ScaleOf(g.key)))));  // XPS360 8a
     Text(dl, font_small_, 26 * s, ImVec2(x, 858 * s), Rgba(kAccentR, kAccentG, kAccentB),
          details, ds.x - 2 * x);
     Text(dl, font_small_, 24 * s, ImVec2(x, 898 * s), Rgba(170, 200, 170, 0.8f),
@@ -876,7 +1017,7 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
            chosen ? Rgba(255, 255, 255) : Rgba(200, 225, 200, 0.85f), rows[i][0]);
       // "<  value  >" at the right.
       const float vx = p1.x - 70 * s;
-      const ImVec2 vs = font_small_->CalcTextSizeA(28 * s, FLT_MAX, 0, rows[i][1].c_str());
+      const ImVec2 vs = font_small_->CalcTextSizeA(28 * s, FLT_MAX, 0, Ui(rows[i][1]).c_str());
       Text(dl, font_small_, 28 * s, ImVec2(vx - 30 * s, y + 8 * s),
            chosen ? Rgba(255, 255, 255) : Rgba(200, 225, 200, 0.85f), rows[i][1], 0,
            1.0f);
@@ -913,20 +1054,20 @@ class LauncherView final : public xe::ui::ImGuiDialog, public View {
     const float y = 1000 * s, r = 19 * s;
     float x = ds.x - 96 * s;
     if (!games_.empty()) {
-      const ImVec2 w1 = font_small_->CalcTextSizeA(26 * s, FLT_MAX, 0, "Start");
+      const ImVec2 w1 = font_small_->CalcTextSizeA(26 * s, FLT_MAX, 0, Ui("Start").c_str());
       x -= w1.x;
       Text(dl, font_small_, 26 * s, ImVec2(x, y - 14 * s), Rgba(255, 255, 255), "Start");
       x -= 12 * s + r;
       DrawCross(dl, ImVec2(x, y), r, s);
       x -= r + 44 * s;
-      const ImVec2 w2 = font_small_->CalcTextSizeA(26 * s, FLT_MAX, 0, "Choose");
+      const ImVec2 w2 = font_small_->CalcTextSizeA(26 * s, FLT_MAX, 0, Ui("Choose").c_str());
       x -= w2.x;
       Text(dl, font_small_, 26 * s, ImVec2(x, y - 14 * s), Rgba(255, 255, 255), "Choose");
       x -= 12 * s + r;
       DrawArrows(dl, ImVec2(x, y), r);
       // XPS360 8a: Triangle = Options.
       x -= r + 44 * s;
-      const ImVec2 w3 = font_small_->CalcTextSizeA(26 * s, FLT_MAX, 0, "Options");
+      const ImVec2 w3 = font_small_->CalcTextSizeA(26 * s, FLT_MAX, 0, Ui("Options").c_str());
       x -= w3.x;
       Text(dl, font_small_, 26 * s, ImVec2(x, y - 14 * s), Rgba(255, 255, 255), "Options");
       x -= 12 * s + r;
@@ -1155,7 +1296,7 @@ void RestartInto(View* view, const std::string& key) {
     std::fclose(f);
   }
   const int rc = LoadExecSelf();  // xps360_start.cc
-  view->LaunchFailed(fmt::format(
+  view->LaunchFailed(TF(
       "The app could not restart itself (error {:08X}). Close XPS360 and open "
       "it again: the game starts.",
       uint32_t(rc)));

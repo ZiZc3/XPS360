@@ -7,6 +7,7 @@
  */
 
 #include "xenia/app_ps5/xui360/updater.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -48,8 +49,8 @@ DEFINE_string(ps5_update_url,
               "Empty = no updates are looked for.",
               "XPS360");
 DEFINE_bool(ps5_update_auto_check, true,
-            "XPS360 upd: look for a newer build when the dashboard starts, at "
-            "most once a day (a small notice when there is one; it never "
+            "XPS360 upd: look for a newer build every time the dashboard "
+            "starts, as XPSemu (a small notice when there is one; it never "
             "installs by itself). Needs ps5_update_url.",
             "XPS360");
 DEFINE_int32(ps5_update_connections, 8,
@@ -60,6 +61,8 @@ extern "C" void __real_pthread_set_name_np(pthread_t thread, const char* name);
 
 namespace xps360::xui::updater {
 
+using i18n::TF;  // XPS360 lang
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -68,7 +71,6 @@ constexpr const char* kWorkRoot = "/data/xps360/update";
 constexpr const char* kWork = "/data/xps360/update/download";
 constexpr const char* kLastCheck = "/data/xps360/update/last_check.txt";
 constexpr const char* kPrevList = "update-prev.txt";  // in the app's folder
-constexpr int64_t kCheckEveryS = 24 * 3600;
 
 std::string AppDir() { return std::string("/data/homebrew/") + launcher::TitleId(); }
 
@@ -765,8 +767,8 @@ void CheckWork(bool quiet) {
     const std::string key = rel.version + " " + std::to_string(rel.build);
     if (quiet && launcher::ReadSmallFile(seen_file).find(key) == std::string::npos) {
       launcher::WriteSmallFile(seen_file, key + "\n");
-      notify::Event("XPS360 " + ReleaseLabel(rel.version) + " is available",
-                    "Settings > System > Updates");
+      notify::Event(TF("XPS360 {} is available", ReleaseLabel(rel.version)),
+                    i18n::T(std::string("Settings > System > Updates")));
     }
     g_state.release = std::move(rel);
     g_state.stage = Stage::kAvailable;
@@ -882,8 +884,7 @@ void InstallWork(Release rel) {
     const int64_t free = freespace::FreeBytes("/data");
     XELOGI("XPS360 upd: /data free {} MB, needs {} MB", free >> 20, need >> 20);
     if (free >= 0 && free < need) {
-      Fail("Not enough storage space: free up " + std::to_string((need - free) / 1048576 + 1) +
-               " MB.",
+      Fail(TF("Not enough storage space: free up {} MB.", (need - free) / 1048576 + 1),
            "no space");
       return;
     }
@@ -926,8 +927,9 @@ void InstallWork(Release rel) {
         return;
       }
       case net::DownloadResult::kBadHash:
-        Fail("The download of " + f.path +
-                 " was damaged (its SHA-256 did not match). Nothing was changed.",
+        Fail(TF("The download of {} was damaged (its SHA-256 did not match). Nothing was "
+                "changed.",
+                f.path),
              f.path + ": SHA-256 mismatch");
         return;
       case net::DownloadResult::kNoSpace:
@@ -937,7 +939,7 @@ void InstallWork(Release rel) {
         Fail("The update server can't be reached. Nothing was changed.", f.path + ": " + why);
         return;
       default:
-        Fail("The download failed (" + why + "). Nothing was changed.", f.path + ": " + why);
+        Fail(TF("The download failed ({}). Nothing was changed.", why), f.path + ": " + why);
         return;
     }
     const int64_t fresh = f.size - g_dl.resumed_from.load();
@@ -972,7 +974,7 @@ void InstallWork(Release rel) {
     if (!unzipped) {
       for (const ZipOut& z : unpacked) std::remove(z.local.c_str());
       rmdir(zip_dir.c_str());
-      Fail("The update's zip could not be unpacked (" + why + "). Nothing was changed.", why);
+      Fail(TF("The update's zip could not be unpacked ({}). Nothing was changed.", why), why);
       return;
     }
     rel.files.clear();
@@ -1008,12 +1010,12 @@ void InstallWork(Release rel) {
     upd.push_back(u);
     if (!CopyFile(from, u, &why)) {
       undo_upd();
-      Fail("Installing failed (" + why + "). Nothing was changed.", why);
+      Fail(TF("Installing failed ({}). Nothing was changed.", why), why);
       return;
     }
     if (FileSize(u) != f.size) {
       undo_upd();
-      Fail("Installing failed: " + f.path + " came out the wrong size. Nothing was changed.",
+      Fail(TF("Installing failed: {} came out the wrong size. Nothing was changed.", f.path),
            u + " size " + std::to_string(FileSize(u)));
       return;
     }
@@ -1063,7 +1065,7 @@ void InstallWork(Release rel) {
       }
     }
     undo_upd();
-    Fail("Installing failed (" + why + "). The old build was put back.", why);
+    Fail(TF("Installing failed ({}). The old build was put back.", why), why);
     return;
   }
   for (const std::string& s : sources) std::remove(s.c_str());
@@ -1135,7 +1137,7 @@ void RollbackWork() {
   }
   std::remove((app + "/" + kPrevList).c_str());
   if (!why.empty()) {
-    Fail("Going back failed (" + why + ").", "rollback: " + why);
+    Fail(TF("Going back failed ({}).", why), "rollback: " + why);
     return;
   }
   XELOGI("XPS360 upd: rolled back to {} - restarting", k.version);
@@ -1201,13 +1203,8 @@ void Startup() {
     __real_pthread_set_name_np(pthread_self(), "XPS360 upd start");
     RemoveLeftovers();
     if (!cvars::ps5_update_auto_check || std::string(cvars::ps5_update_url).empty()) return;
-    const std::string last = launcher::ReadSmallFile(kLastCheck);
-    const int64_t when = std::atoll(last.c_str());
-    const int64_t now = int64_t(time(nullptr));
-    if (when > 0 && now >= when && now - when < kCheckEveryS) {
-      XELOGI("XPS360 upd: start-up check skipped (last one {} min ago)", (now - when) / 60);
-      return;
-    }
+    // As XPSemu: every start looks (one small request), so a release out
+    // today shows its notice at once, not the next day.
     StartCheck(true);
   }).detach();
 }

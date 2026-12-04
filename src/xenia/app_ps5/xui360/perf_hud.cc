@@ -25,6 +25,7 @@
 
 #include "xenia/app_ps5/xps360_aot.h"  // CpnLastShare10 (native share)
 #include "xenia/app_ps5/xui360/canvas.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 #include "xenia/app_ps5/xui360/renderer.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/xps360_release.h"  // XPS360 rel1
@@ -168,6 +169,12 @@ class Hud final : public vk::Xps360PaintHud {
       __real_pthread_set_name_np(pthread_self(), "XPS360 perf HUD init");
       const auto t0 = Clock::now();
       auto r = std::make_unique<Renderer>(device_, true);
+      // XPS360 lang: its words' glyphs first (the full overlay once), so the
+      // upload below has them: the paint thread never uploads.
+      {
+        DrawList warm;
+        BuildInto(warm, 2, 1080);
+      }
       if (!r->Initialize() || !r->UploadNow()) {
         XELOGE("XPS360 gset: performance overlay renderer failed - no overlay");
         return;
@@ -213,6 +220,10 @@ class Hud final : public vk::Xps360PaintHud {
       built_mode_ = mode;
       built_h_ = height;
     }
+    // XPS360 lang: new glyphs (another language's words, the Guide's) reach
+    // this renderer's atlas before the pass (outside it; no queue is held
+    // here).
+    if (r->GlyphsStale()) r->UploadNow();
     const bool ok = r->DrawInPass(cmd, pass, width, height, list_, submission);
     // Cost: this paint's CPU time (build + record); the GPU's from the
     // renderer's timestamps (a paint kHudRing back).
@@ -244,6 +255,7 @@ class Hud final : public vk::Xps360PaintHud {
   void BuildInto(DrawList& list, int mode, uint32_t height) {
     // ov2: XPSemu's counter at its own sizes (1080p units, scaled).
     Canvas cv(list, float(height));
+    cv.SetMirror(false);  // XPS360 lang: stays where it is set, any language
     DrawCounter(cv, mode);
   }
 
@@ -364,9 +376,13 @@ class Hud final : public vk::Xps360PaintHud {
         fps_ = double(cur.frames - old.frames) / ws;
         shown_ = double(cur.flips - old.flips) / ws;
         display_ = double(cur.paints - old.paints) / ws;
+        // XPS360 fg2x (issue #12): the pictures a second with frame
+        // generation - the game's frames plus the generated ones, same 1 s.
+        gen_1s_ = double(cur.generated - old.generated) / ws;
       } else {
         fps_ = frames / s;
         shown_ = double(cur.flips - last_.flips) / s;
+        gen_1s_ = double(cur.generated - last_.generated) / s;
       }
       gpu_ms_ = frames > 0 ? double(cur.gpu_ns - last_.gpu_ns) / 1e6 / frames : 0;
       gpu_busy_ = 100.0 * double(cur.cp_exec - last_.cp_exec) / ticks;
@@ -427,22 +443,32 @@ class Hud final : public vk::Xps360PaintHud {
   void DrawCounter(Canvas& cv, int mode) {
     const float s = 720.0f / 1080.0f;  // XPSemu's 1080p units -> ours
     const bool full = mode == 2;
-    const bool fg = fg_on_ && fg_engaged_;
+    // XPS360 fg2x (issue #12): with frame generation making pictures the
+    // counter shows both, the game's fps -> the pictures a second ("30 -> 60
+    // FPS"); "30 FPS FG" read as frame generation not working. Generated
+    // pictures in the last second, not the engaged flag of this moment (a
+    // single quick frame clears it for one frame).
+    const bool fg = fg_on_ && (fg_engaged_ || gen_1s_ >= 1.0);
+    const int pictures = int(std::lround(fps_ + gen_1s_));
     std::string lines[8];
     int n = 0;
-    lines[n++] = fmt::format("{} FPS{}", int(fps_ + 0.5), fg ? " FG" : "");
-    if (full && fg) lines[n++] = fmt::format("Shown  {} FPS", int(std::lround(shown_)));
+    // XPS360 lang: the labels in the app language (numbers and units as
+    // they are).
+    using xps360::xui::i18n::TF;
+    lines[n++] = fg ? fmt::format("{} → {} FPS", int(fps_ + 0.5), pictures)
+                    : fmt::format("{} FPS", int(fps_ + 0.5));
+    if (full && fg) lines[n++] = TF("Shown  {} FPS", pictures);
     if (full) {
-      lines[n++] = fmt::format("Frame time  {:.0f} ms", frame_ms_);
-      lines[n++] = fmt::format("Display  {} FPS", int(std::lround(display_)));
+      lines[n++] = TF("Frame time  {:.0f} ms", frame_ms_);
+      lines[n++] = TF("Display  {} FPS", int(std::lround(display_)));
       // XPS360 dx: in cores (the app runs on several; "480% of a core" read
       // as a broken number).
       if (app_cores_ >= 0) {
-        lines[n++] = fmt::format("CPU  {:.1f} cores", app_cores_);
+        lines[n++] = TF("CPU  {:.1f} cores", app_cores_);
       }
-      if (free_mb_ >= 0) lines[n++] = fmt::format("Free memory  {} MB", free_mb_);
-      lines[n++] = fmt::format("Xbox 360 512 MB  -  x{} resolution",
-                               std::max(1, int(cvars::draw_resolution_scale_x)));
+      if (free_mb_ >= 0) lines[n++] = TF("Free memory  {} MB", free_mb_);
+      lines[n++] = TF("Xbox 360 512 MB  -  x{} resolution",
+                      std::max(1, int(cvars::draw_resolution_scale_x)));
     }
     const Font f = Font::kSemilight;
     const float size = 28 * s, pad = 14 * s, line = 34 * s;
@@ -483,6 +509,7 @@ class Hud final : public vk::Xps360PaintHud {
   int win_pos_ = 0;
   double fps_ = 0, shown_ = 0, frame_ms_ = 0, gpu_ms_ = 0, gpu_busy_ = 0,
          draws_ = 0, pipes_rate_ = 0, w3_rate_ = 0, gen_rate_ = 0, app_cores_ = -1;
+  double gen_1s_ = 0;  // XPS360 fg2x: generated pictures a second (1 s)
   double cpu_[kGuestCpus] = {};
   double display_ = 0;  // paints a second (XPSemu's Display)
   int64_t w3_waiting_ = 0, creating_ = 0, free_mb_ = -1;

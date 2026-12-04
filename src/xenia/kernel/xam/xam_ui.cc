@@ -1284,6 +1284,25 @@ dword_result_t XamShowMarketplaceUIEx_entry(dword_t user_index, dword_t ui_type,
   xe::ui::ImGuiDrawer* imgui_drawer = emulator->imgui_drawer();
   xe::hid::InputSystem* input_system = emulator->input_system();
   if (cvars::ps5_hide_xenia_ui) {
+    // XPS360 xbla2 (issue #11): the game's own "Unlock Full Game" asks for
+    // its full-game offer (title id << 32 | 1). The box is hidden here, so
+    // it used to close with no answer and the game stayed a trial. The
+    // player chose to unlock: answered "Yes" - the full-game license (bit 0)
+    // for this session and the "content installed" notice the game waits
+    // for to look again, as the box's Yes does.
+    if (ui_type == X_MARKETPLACE_ENTRYPOINT::ContentItem &&
+        is_xbla_unlock_offer) {
+      Xps360UiAnswered("marketplace box", title, desc,
+                       "Yes (full game unlocked)");
+      return Xps360DispatchHiddenAsync([]() {
+        cvars::license_mask = int32_t(uint32_t(cvars::license_mask) | 1u);
+        XELOGI("XPS360 xbla: the game's Unlock Full Game: license_mask {:X} "
+               "(full game) for this session",
+               uint32_t(cvars::license_mask));
+        kernel_state()->BroadcastNotification(
+            kXNotificationLiveContentInstalled, 0);
+      });
+    }
     // XPS360 5o marketplace: closed, as headless xenia (no license change).
     Xps360UiAnswered("marketplace box", title, desc, "closed");
     return Xps360DispatchHiddenAsync([]() {});

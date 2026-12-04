@@ -15,6 +15,7 @@
 #include "xenia/app_ps5/xui360/assets/icons_atlas.h"
 #include "xenia/app_ps5/xui360/assets/ui_sans_msdf.h"
 #include "xenia/app_ps5/xui360/assets/xui_shaders.h"
+#include "xenia/app_ps5/xui360/glyph_cache.h"  // XPS360 lang
 #include "xenia/base/logging.h"
 #include "xenia/ui/vulkan/vulkan_device.h"
 #include "xenia/ui/vulkan/vulkan_util.h"
@@ -50,6 +51,11 @@ struct Renderer::Texture {
   VkImageView view = VK_NULL_HANDLE;
   VkDescriptorSet set = VK_NULL_HANDLE;
   std::vector<uint8_t> pixels;  // until uploaded
+  // XPS360 lang: the glyph atlas (R8, sampled RRR1) is updated in place: a
+  // band of rows [up_y0, up_y1) at a time, after its first whole upload.
+  uint32_t bytes_per_pixel = 4;
+  int up_y0 = 0, up_y1 = 0;
+  bool initialized = false;
 };
 
 struct Renderer::Slot {
@@ -286,6 +292,10 @@ bool Renderer::Initialize() {
   const TextureId icon_atlas = CreateTexture(w, h, px);
   stbi_image_free(px);
   if (icon_atlas != kIconAtlas) return false;
+  // XPS360 lang: texture 2 is the run-time glyph atlas (glyph_cache.h),
+  // made when the first glyph arrives (never for English-only text).
+  static_assert(glyphs::kAtlasTexture == 2, "glyph atlas id");
+  textures_.push_back(nullptr);
   XELOGI("XPS360 ui: renderer ready (text atlas {}x{}, {} glyphs, GPU timer {})",
          w, h, ui_sans::kGlyphCount, query_pool_ ? "on" : "off");
   return true;
@@ -479,6 +489,7 @@ TextureId Renderer::CreateTexture(int width, int height, const uint8_t* rgba) {
   w.pImageInfo = &ii;
   dfn.vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
   t->pixels.assign(rgba, rgba + size_t(width) * height * 4);
+  t->up_y1 = height;  // XPS360 lang
   texture_bytes_ += uint64_t(width) * height * 4;
   TextureId id;
   if (!free_ids_.empty()) {
@@ -880,6 +891,7 @@ bool Renderer::Record(VkImage image, VkImageView view, uint64_t image_version,
     slot.staging.clear();
   }
   ReleaseTextures(false);
+  SyncGlyphs();  // XPS360 lang
   const bool backdrop =
       overlay_ && snapshot && image != VK_NULL_HANDLE && EnsureBackdrop(width, height);
   const bool frame_copy = overlay_ && copy_frame && image != VK_NULL_HANDLE &&
@@ -978,6 +990,8 @@ void Renderer::RecordUploads(VkCommandBuffer cmd, Slot& slot) {
     }
     Texture& t = *textures_[id];
     const VkDeviceSize bytes = t.pixels.size();
+    // XPS360 lang: an in-place update waits for the frames reading it.
+    const bool keep = t.initialized;
     Slot::Staging st = {};
     VkDeviceSize mem_size = 0;
     uint32_t mem_type = 0;
@@ -996,20 +1010,23 @@ void Renderer::RecordUploads(VkCommandBuffer cmd, Slot& slot) {
       dfn.vkUnmapMemory(dev, st.memory);
     }
     VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-    b.srcAccessMask = 0;
+    b.srcAccessMask = keep ? VK_ACCESS_SHADER_READ_BIT : 0;
     b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    b.oldLayout = keep ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
     b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = t.image;
     b.subresourceRange = util::InitializeSubresourceRange();
-    dfn.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+    dfn.vkCmdPipelineBarrier(cmd,
+                             keep ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+                                  : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
                              nullptr, 1, &b);
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.layerCount = 1;
-    region.imageExtent = {uint32_t(t.width), uint32_t(t.height), 1};
+    region.imageOffset = {0, t.up_y0, 0};
+    region.imageExtent = {uint32_t(t.width), uint32_t(t.up_y1 - t.up_y0), 1};
     dfn.vkCmdCopyBufferToImage(cmd, st.buffer, t.image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -1021,6 +1038,7 @@ void Renderer::RecordUploads(VkCommandBuffer cmd, Slot& slot) {
                              nullptr, 0, nullptr, 1, &b);
     slot.staging.push_back(st);
     std::vector<uint8_t>().swap(t.pixels);
+    t.initialized = true;  // XPS360 lang
   }
   pending_uploads_.clear();
 }
@@ -1028,6 +1046,7 @@ void Renderer::RecordUploads(VkCommandBuffer cmd, Slot& slot) {
 // XPS360 gset: the atlases (and any texture made so far) uploaded now, on
 // this thread, so DrawInPass never needs a transfer inside a render pass.
 bool Renderer::UploadNow() {
+  SyncGlyphs();  // XPS360 lang
   if (pending_uploads_.empty()) return true;
   const auto& dfn = device_->functions();
   const VkDevice dev = device_->device();
@@ -1183,6 +1202,103 @@ bool Renderer::DrawInPass(VkCommandBuffer cmd, VkRenderPass pass, uint32_t width
                             hud_query_pool_, i * 2 + 1);
     b.timed = true;
   }
+  return true;
+}
+
+// XPS360 lang: the glyph atlas rows that changed since this renderer last
+// looked, queued as an upload (the first time: the whole atlas).
+void Renderer::SyncGlyphs() {
+  int y0 = 0, y1 = 0;
+  uint64_t now = 0;
+  if (!glyphs::Changes(glyph_version_, &y0, &y1, &now)) {
+    glyph_version_ = now;
+    return;
+  }
+  const TextureId id = glyphs::kAtlasTexture;
+  if (id >= textures_.size()) return;
+  if (!textures_[id] && !CreateGlyphTexture()) {
+    glyph_version_ = now;  // no atlas: the glyphs stay invisible
+    return;
+  }
+  Texture& t = *textures_[id];
+  if (!t.initialized) {
+    y0 = 0;
+    y1 = t.height;
+  }
+  if (!t.pixels.empty()) {
+    // An upload still queued: widen it.
+    y0 = std::min(y0, t.up_y0);
+    y1 = std::max(y1, t.up_y1);
+  }
+  t.pixels.resize(size_t(y1 - y0) * size_t(t.width));
+  glyphs::CopyRows(y0, y1, t.pixels.data());
+  t.up_y0 = y0;
+  t.up_y1 = y1;
+  if (std::find(pending_uploads_.begin(), pending_uploads_.end(), id) ==
+      pending_uploads_.end()) {
+    pending_uploads_.push_back(id);
+  }
+  glyph_version_ = now;
+}
+
+bool Renderer::GlyphsStale() const { return glyphs::Version() != glyph_version_; }
+
+bool Renderer::CreateGlyphTexture() {
+  const auto& dfn = device_->functions();
+  const VkDevice dev = device_->device();
+  auto t = std::make_unique<Texture>();
+  t->width = glyphs::kAtlasWidth;
+  t->height = glyphs::kAtlasHeight;
+  t->bytes_per_pixel = 1;
+  VkImageCreateInfo ic = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  ic.imageType = VK_IMAGE_TYPE_2D;
+  ic.format = VK_FORMAT_R8_UNORM;
+  ic.extent = {uint32_t(t->width), uint32_t(t->height), 1};
+  ic.mipLevels = 1;
+  ic.arrayLayers = 1;
+  ic.samples = VK_SAMPLE_COUNT_1_BIT;
+  ic.tiling = VK_IMAGE_TILING_OPTIMAL;
+  ic.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  ic.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  ic.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  if (!util::CreateDedicatedAllocationImage(device_, ic,
+                                            util::MemoryPurpose::kDeviceLocal,
+                                            t->image, t->memory)) {
+    XELOGE("XPS360 lang: glyph atlas image failed");
+    return false;
+  }
+  VkImageViewCreateInfo vc = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  vc.image = t->image;
+  vc.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  vc.format = VK_FORMAT_R8_UNORM;
+  // The text shader takes the median of r, g, b: a one-channel distance
+  // field read as r, r, r.
+  vc.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R,
+                   VK_COMPONENT_SWIZZLE_ONE};
+  vc.subresourceRange = util::InitializeSubresourceRange();
+  VkDescriptorSetAllocateInfo da = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+  da.descriptorPool = descriptor_pool_;
+  da.descriptorSetCount = 1;
+  da.pSetLayouts = &set_layout_;
+  if (dfn.vkCreateImageView(dev, &vc, nullptr, &t->view) != VK_SUCCESS ||
+      dfn.vkAllocateDescriptorSets(dev, &da, &t->set) != VK_SUCCESS) {
+    if (t->view) dfn.vkDestroyImageView(dev, t->view, nullptr);
+    dfn.vkDestroyImage(dev, t->image, nullptr);
+    dfn.vkFreeMemory(dev, t->memory, nullptr);
+    XELOGE("XPS360 lang: glyph atlas view / set failed");
+    return false;
+  }
+  VkDescriptorImageInfo ii = {sampler_, t->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+  w.dstSet = t->set;
+  w.dstBinding = 0;
+  w.descriptorCount = 1;
+  w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  w.pImageInfo = &ii;
+  dfn.vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+  texture_bytes_ += uint64_t(t->width) * t->height;
+  textures_[glyphs::kAtlasTexture] = std::move(t);
+  XELOGI("XPS360 lang: glyph atlas {}x{} made", glyphs::kAtlasWidth, glyphs::kAtlasHeight);
   return true;
 }
 

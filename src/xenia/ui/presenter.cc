@@ -18,6 +18,9 @@
 #include "xenia/base/xps360_vclock.h"
 #include "xenia/base/xps360_timeline.h"  // XPS360 5y include
 #endif
+#if XE_PLATFORM_PS5
+DECLARE_bool(ps5_nis_direct);  // XPS360 nisfix decl (ui/vulkan/xps360_pq.inc)
+#endif
 
 #if XE_PLATFORM_WIN32
 #include "xenia/ui/surface_win.h"
@@ -1049,6 +1052,32 @@ Presenter::GuestOutputPaintFlow Presenter::GetGuestOutputPaintFlow(
     }
   }
 
+  // XPS360 nis flow: NVIDIA Image Scaling - one NVScaler pass, up to 2x per
+  // axis (NVScaler takes scales of 0.5..1 only), never smaller than its input
+  // along an axis; bilinear after it to the output size.
+  if (config.GetEffect() == GuestOutputPaintConfig::Effect::kXps360Nis) {
+    std::pair<uint32_t, uint32_t> nis_in(properties.frontbuffer_width,
+                                         properties.frontbuffer_height);
+    if (flow.effect_count) {
+      nis_in = flow.effect_output_sizes[flow.effect_count - 1];
+    }
+    // XPS360 nisfix flow: straight to the TV's size (ps5_nis_direct).
+    uint32_t nis_max = 2;
+#if XE_PLATFORM_PS5
+    if (cvars::ps5_nis_direct) nis_max = 16;
+#endif
+    std::pair<uint32_t, uint32_t> nis_out(
+        std::max(nis_in.first,
+                 std::min(nis_in.first * nis_max, output_width_clamped)),
+        std::max(nis_in.second,
+                 std::min(nis_in.second * nis_max, output_height_clamped)));
+    if (nis_out.first <= max_rt_width && nis_out.second <= max_rt_height) {
+      assert_true(flow.effect_count < flow.effects.size());
+      flow.effect_output_sizes[flow.effect_count] = nis_out;
+      flow.effects[flow.effect_count++] = GuestOutputPaintEffect::kXps360Nis;
+    }
+  }
+
   std::pair<uint32_t, uint32_t>* last_pre_bilinear_effect_size =
       flow.effect_count ? &flow.effect_output_sizes[flow.effect_count - 1]
                         : nullptr;
@@ -1056,7 +1085,10 @@ Presenter::GuestOutputPaintFlow Presenter::GetGuestOutputPaintFlow(
       last_pre_bilinear_effect_size->first != output_width ||
       last_pre_bilinear_effect_size->second != output_height ||
       // XPS360 pq: EASU can't be the last pass (FSR without RCAS).
-      flow.effects[flow.effect_count - 1] == GuestOutputPaintEffect::kFsrEasu) {
+      flow.effects[flow.effect_count - 1] == GuestOutputPaintEffect::kFsrEasu ||
+      // XPS360 nis then bilinear: NIS writes an intermediate image only.
+      flow.effects[flow.effect_count - 1] ==
+          GuestOutputPaintEffect::kXps360Nis) {
     // If not using FidelityFX, or it has reached its upscaling capabilities,
     // but more is needed, stretch via bilinear filtering.
     // Clamp the output size of the last effect to the maximum render target

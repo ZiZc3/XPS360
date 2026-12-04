@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "xenia/app_ps5/xui360/notify.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <pthread.h>
 #include <sys/stat.h>
@@ -264,8 +265,9 @@ void Worker() {
 void Trophy(const std::string& message, const std::string& sub, const std::string& icon,
             bool platinum, std::function<void()> failed) {
   Request r;
-  r.message = message;
-  r.sub = sub;
+  // XPS360 lang: the PS5 draws these: the app language's line, no markers.
+  r.message = i18n::Plain(message);
+  r.sub = i18n::Plain(sub);
   r.icon = icon.empty() ? icon : ToastPath(icon);
   r.platinum = platinum;
   r.failed = std::move(failed);
@@ -316,8 +318,8 @@ void Event(const std::string& message, const std::string& sub, const std::string
     return;
   }
   Request r;
-  r.message = message;
-  r.sub = sub;
+  r.message = i18n::Plain(message);  // XPS360 lang
+  r.sub = i18n::Plain(sub);
   r.icon = ToastPath(icon.empty() ? AppIcon() : icon);
   r.event = true;
   if (now) {

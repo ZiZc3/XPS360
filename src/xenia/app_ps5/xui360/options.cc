@@ -25,7 +25,9 @@
 
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/app_ps5/xps360_prepare.h"
+#include "xenia/app_ps5/xui360/assets/cairo_license.h"  // XPS360 lang
 #include "xenia/app_ps5/xui360/assets/dejavu_license.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 #include "xenia/app_ps5/xui360/stats.h"
 #include "xenia/app_ps5/xui360/updater.h"  // XPS360 upd: the version
 #include "xenia/base/logging.h"
@@ -33,10 +35,19 @@
 #include "xenia/patcher/patch_db.h"
 #include "xenia/base/cvar.h"
 
+#include <thread>  // XPS360 lsfg
+
 DECLARE_bool(ps5_frame_gen);  // XPS360 fgen (ui/vulkan/xps360_fgen.inc)
 DECLARE_bool(ps5_frame_gen_allowed);  // XPS360 fgoff (parked)
+DECLARE_int32(ps5_frame_gen_method);  // XPS360 lsfg
+
+namespace xe::ui::vulkan::fgm {
+bool LosslessInstalled();  // XPS360 lsfg (ui/vulkan/xps360_fgen_methods.h)
+}
 
 namespace xps360::xui::options {
+
+using i18n::TF;  // XPS360 lang
 
 namespace {
 
@@ -335,6 +346,36 @@ int SettingIntIn(const std::string& path, const std::string& name, int fallback)
 bool FrameGenForAllGames() { return cvars::ps5_frame_gen; }
 // XPS360 fgoff: frame generation parked (ui/vulkan/xps360_fgen.inc).
 bool FrameGenAllowed() { return cvars::ps5_frame_gen_allowed; }
+// XPS360 lsfg.
+int FrameGenChoiceForAllGames() {
+  if (!cvars::ps5_frame_gen) return kFrameGenOff;
+  if (cvars::ps5_frame_gen_method == 1) return kFrameGenLossless;
+  if (cvars::ps5_frame_gen_method == 2) return kFrameGenFsr3;
+  return kFrameGenOff;  // MihawkGen: parked
+}
+void SetFrameGenForAllGames(int choice) {
+  cvars::ps5_frame_gen = choice != kFrameGenOff;
+  if (choice == kFrameGenLossless) cvars::ps5_frame_gen_method = 1;
+  if (choice == kFrameGenFsr3) cvars::ps5_frame_gen_method = 2;
+  const bool on = cvars::ps5_frame_gen;
+  const int method = cvars::ps5_frame_gen_method;
+  std::thread([on, method] {
+    SetSetting("ps5_frame_gen", on ? "true" : "false");
+    if (on) SetSetting("ps5_frame_gen_method", std::to_string(method));
+  }).detach();
+}
+int FrameGenGameValue(int choice) {
+  return choice == kFrameGenLossless ? 2 : choice == kFrameGenFsr3 ? 3 : 0;
+}
+int FrameGenChoiceOfGameValue(int value) {
+  return value == 2 ? kFrameGenLossless : value == 3 ? kFrameGenFsr3 : kFrameGenOff;
+}
+bool LosslessDllInstalled() { return xe::ui::vulkan::fgm::LosslessInstalled(); }
+const char* FrameGenChoiceName(int choice) {
+  return choice == kFrameGenLossless ? "Lossless Scaling"
+         : choice == kFrameGenFsr3   ? "AMD FSR 3"
+                                     : "Off";
+}
 
 bool SetSettingIn(const std::string& settings_path, const std::string& name,
                   const std::string& toml_value) {
@@ -425,7 +466,7 @@ std::vector<GameFix> BuiltinFixes(uint32_t title_id, const std::string& key) {
     f.disc = !e.module_hash ? 1 : !seen ? 0 : seen == e.module_hash ? 1 : -1;
     for (const char* p : e.patches) {
       if (!p) break;
-      f.what.push_back(std::string("patch: ") + p);
+      f.what.push_back(TF("patch: {}", p));
     }
     for (const auto& c : e.cvars) {
       if (!c.name) break;
@@ -591,7 +632,7 @@ bool SetPatch(const launcher::Game& g, const PatchRow& row, bool on,
   if (on != row.default_on) list.push_back({row.name, on});
   const std::string text = xe::patcher::Xps360FormatPatchChoices(list);
   if (!SetSettingIn(file, "ps5_game_patches", TomlQuote(text))) {
-    if (error) *error = "could not write " + file;
+    if (error) *error = TF("could not write {}", file);
     return false;
   }
   XELOGI("XPS360 gpatch: {} patch '{}' ({}) -> {} ({}); ps5_game_patches = \"{}\" in {}",
@@ -654,7 +695,7 @@ bool ClearGameCache(const launcher::Game& g, std::string* report) {
     mkdir(d, 0777);
   }
   // XPS360 (user): short and simple; the details go to the log below.
-  const std::string text = fmt::format("Freed {}", SizeText(bytes));
+  const std::string text = TF("Freed {}", SizeText(bytes));
   XELOGI("XPS360 bg: caches of {} cleared: {} [{} game paths, {} shared paths]", g.key,
          text, shaders.size() + cpu.size(), shared.size());
   for (const std::string& p : shaders) XELOGI("XPS360 bg:   cleared {}", p);
@@ -720,8 +761,8 @@ bool ClearAllCaches(std::string* report) {
     mkdir(d, 0777);
   }
   const std::string text =
-      fmt::format("{} files removed ({}){}", files, SizeText(bytes),
-                  failed ? fmt::format(", {} could not be removed", failed) : "");
+      failed ? TF("{} files removed ({}), {} could not be removed", files, SizeText(bytes), failed)
+             : TF("{} files removed ({})", files, SizeText(bytes));
   XELOGI("XPS360 ui6: all caches cleared: {} [{} paths]", text, paths.size());
   if (report) *report = text;
   return failed == 0;
@@ -731,16 +772,19 @@ std::string SizeText(uint64_t bytes) {
   if (bytes >= (1ull << 30)) return fmt::format("{:.1f} GB", bytes / double(1ull << 30));
   if (bytes >= (1ull << 20)) return fmt::format("{:.0f} MB", bytes / double(1ull << 20));
   if (bytes >= 1024) return fmt::format("{} KB", bytes >> 10);
-  return bytes ? fmt::format("{} bytes", bytes) : "empty";
+  return bytes ? TF("{} bytes", bytes) : i18n::T(std::string("empty"));
 }
 
 // ------------------------------------------------------------ about
 // The licence texts that ship inside the app (kept in the binary by use).
 const char* DejaVuLicence() { return kDejaVuLicenseText; }
+const char* CairoLicence() { return kCairoLicenseText; }  // XPS360 lang
 
 const std::vector<Credit>& Credits() {
   static volatile const char* keep = DejaVuLicence();
+  static volatile const char* keep_cairo = CairoLicence();  // XPS360 lang
   (void)keep;
+  (void)keep_cairo;
   static const std::vector<Credit> list = {
       {"Xenia", "BSD 3-Clause", "the Xbox 360 emulator this app is built on"},
       {"Xenia Edge", "BSD 3-Clause", "the Xenia fork XPS360 builds on"},
@@ -756,6 +800,8 @@ const std::vector<Credit>& Credits() {
        "the Japanese and Chinese language names in the dashboard font"},
       {"Noto Sans KR (Google)", "SIL OFL 1.1",
        "the Korean language name in the dashboard font"},
+      {"Cairo (Google Fonts)", "SIL OFL 1.1",
+       "the Arabic text in the dashboard, Guide and launcher"},  // XPS360 lang
       {"Fluent UI System Icons (Microsoft)", "MIT", "dashboard tile and menu icons"},
       {"Kenney Input Prompts 1.5A", "CC0", "PlayStation button symbols"},
       {"webos-nxe", "MIT", "NXE orb ring timing values (ripples)"},
@@ -776,6 +822,17 @@ const std::vector<Credit>& Credits() {
       {"LLVM", "Apache-2.0 WITH LLVM-exception", "native CPU code (way 3)"},
       {"AMD FidelityFX CAS / FSR 1", "MIT",
        "CAS sharpening (via XPSemu) and FSR 1 upscaling"},  // XPS360 pq
+      {"NVIDIA Image Scaling (NIS)", "MIT", "NVIDIA NIS upscaling"},  // XPS360 nis
+      // XPS360 lsfg: frame generation (Lossless Scaling, AMD FSR 3).
+      {"PS5SX2 (Swordpdf)", "GPL-3.0-or-later",
+       "frame generation: the FSR 3 and Lossless Scaling ports"},
+      {"Eden emulator", "GPL-3.0-or-later",
+       "Lossless Scaling frame generation's Vulkan passes (frame_gen)"},
+      {"lsfg-vk", "GPL-3.0-or-later",
+       "Lossless Scaling frame generation on Vulkan (the shaders stay in "
+       "your own Lossless.dll)"},
+      {"AMD FidelityFX SDK 2.3.0 (FSR 3)", "MIT",
+       "FSR 3 frame interpolation's optical flow and interpolation shaders"},
       {"SMAA (Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando "
        "Navarro, Diego Gutierrez)",
        "MIT", "SMAA anti-aliasing, as ported to XPSemu"},

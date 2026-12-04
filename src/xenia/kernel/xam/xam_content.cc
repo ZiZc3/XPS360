@@ -59,7 +59,12 @@ dword_result_t XamContentGetLicenseMask_entry(lpdword_t mask_ptr,
     // Remark: This cannot be reflected as on console. Xenia can boot games
     // directly and XBLA games can be repacked to ZAR. For these titles we must
     // provide some license. Normally it should fail for OpticalDisc type.
-    if (kernel_state()->deployment_type_ != XDeploymentType::kOther) {
+    // XPS360 xbla2: also before the launcher sets the deployment type (it
+    // does so only after the game's first thread has started - an early
+    // check failed, a trial again) when a license was given (an Arcade
+    // title, emulator.cc PrepareLaunch, or the user's license_mask).
+    if (kernel_state()->deployment_type_ != XDeploymentType::kOther ||
+        cvars::license_mask != 0) {
       // Each bit in the mask represents a granted license. Available licenses
       // seems to vary from game to game, but most appear to use bit 0 to
       // indicate if the game is purchased or not.

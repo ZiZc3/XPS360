@@ -333,6 +333,17 @@ inline std::atomic<uint64_t> paced_total{0};
 // pile up: the back-off rule reads it).
 inline std::atomic<uint32_t> fg_active{0};
 inline std::atomic<uint64_t> fg_late{0};
+// XPS360 fg120: display vblanks each picture holds while frame generation
+// generates: 1 (30 fps on 60 Hz, 60 fps on 120 Hz), 2 (30 fps on 120 Hz: real
+// and generated each 2 vblanks, 60 shown). Set before fg_active.
+inline std::atomic<uint32_t> fg_hold{1};
+// XPS360 fg120b: the game's own frame time (median of its last 6 swaps, from
+// Swap below) and the TSC of the last swap. Frame generation picks its band
+// (hold 1 / 2) from this, not from the frames that reached the presenter: at
+// hold 2 a game back at 60 fps only got every other frame through (the
+// pictures waited 2 vblanks each), so the presenter still measured 30.
+inline std::atomic<uint64_t> game_frame_ticks{0};
+inline std::atomic<uint64_t> game_frame_at{0};
 // XPS360 xbla (Guide): 1 while the in-game overlay (Guide, keyboard, toast)
 // drives its own 60 Hz repaints (xui360/game_overlay.cc): no cadence pacing
 // then - a 30 fps game's pacing held every overlay picture to 30.
@@ -366,17 +377,22 @@ inline uint32_t FlipWaits(int32_t buffer) {
   // Two flips in one vblank interval let the display skip the generated one
   // (Halo 4: after minutes the pair drifted into one interval, flips 2 ms /
   // 31 ms apart instead of 16.7 / 16.7 - it no longer felt like 60).
+  // XPS360 fg120: at 120 Hz a 30 fps game's pictures get fg_hold = 2
+  // vblanks each (the next flip no earlier than 2 vblanks after the last).
   if (fg_active.load(std::memory_order_relaxed)) {
     const uint64_t p = display_period_ticks.load(std::memory_order_relaxed);
     if (p) {
+      const uint32_t hold = std::max<uint32_t>(
+          1, std::min<uint32_t>(fg_hold.load(std::memory_order_relaxed), 2));
       uint64_t show = NextVblank(Ticks(), p);
       uint32_t waits = 0;
-      if (f.fg_last_show && show < f.fg_last_show + p / 2) {
-        waits = uint32_t((f.fg_last_show - show + p / 2) / p) + 1;
-        waits = std::min<uint32_t>(waits, 3);
+      const uint64_t due = f.fg_last_show + uint64_t(hold - 1) * p;
+      if (f.fg_last_show && show < due + p / 2) {
+        waits = uint32_t((due - show + p / 2) / p) + 1;
+        waits = std::min<uint32_t>(waits, 2 * hold + 1);
         show += uint64_t(waits) * p;
       }
-      if (waits >= 2) fg_late.fetch_add(1, std::memory_order_relaxed);
+      if (waits >= hold + 1) fg_late.fetch_add(1, std::memory_order_relaxed);
       if (frame && frame != f.last_frame) {
         const uint32_t holds =
             f.last_show && show > f.last_show
@@ -475,6 +491,13 @@ inline void Swap(uint64_t now, uint64_t dt, uint32_t guest_hz) {
     s.ring_pos = (s.ring_pos + 1) % 16;
     if (s.ring_count < 16) ++s.ring_count;
     ++s.swaps_since_reset;
+    if (s.ring_count >= 6) {  // XPS360 fg120b: the game's frame time
+      uint64_t six[6];
+      for (uint32_t i = 0; i < 6; ++i) six[i] = s.ring[(s.ring_pos + 10 + i) % 16];
+      std::sort(six, six + 6);
+      game_frame_ticks.store((six[2] + six[3]) / 2, std::memory_order_relaxed);
+      game_frame_at.store(now, std::memory_order_relaxed);
+    }
   } else if (dt >= freq / 4) {
     // A pause (loading, menu stall): the cadence starts over.
     s.ring_count = 0;

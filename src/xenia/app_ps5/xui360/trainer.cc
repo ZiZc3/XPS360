@@ -30,6 +30,7 @@
 #include "xenia/app_ps5/xui360/net_download.h"
 #include "xenia/app_ps5/xui360/net_http.h"
 #include "xenia/app_ps5/xui360/notify.h"  // XPS360 nt
+#include "xenia/app_ps5/xui360/i18n.h"    // XPS360 lang
 #include "xenia/base/byte_order.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
@@ -83,6 +84,8 @@ extern void (*xps360_trainer_launch_hook)(xe::kernel::KernelState*,
                                           xe::patcher::PluginLoader*, uint32_t);
 
 namespace xps360::trainer {
+using xps360::xui::i18n::TF;  // XPS360 lang
+namespace i18n = xps360::xui::i18n;
 namespace {
 
 // ------------------------------------------------------------ small helpers
@@ -610,28 +613,30 @@ Fit CheckFit(uint32_t title_id, const Info& info, int forced_tu) {
   if (f.ok) return f;
   std::string name = info.name;
   while (!name.empty() && name.back() == ' ') name.pop_back();
-  const std::string who =
-      name.empty() ? std::string("This trainer") : "The trainer '" + name + "'";
+  // XPS360 lang: whole sentences as patterns.
+  const std::string who = name.empty() ? i18n::T(std::string("This trainer"))
+                                       : TF("The trainer '{}'", name);
   const std::string where =
-      "Downloadable Content & Updates (Game Options > Patches & DLCs)";
-  const std::string n = TuList(f.need, " or ");
+      i18n::T(std::string("Downloadable Content & Updates (Game Options > Patches & DLCs)"));
+  const std::string n = TuList(f.need, i18n::T(" or "));
   if (forced_tu < 0 && f.game_tu == 0 && has_update) {
-    f.label = "Cheats need Title Update " + n;
-    f.help = who + " was made for title update " + n +
-             " of this game; this game has no title update. Install title update " +
-             n + " with " + where + " and the cheats show here.";
+    f.label = TF("Cheats need Title Update {}", n);
+    f.help = TF("{} was made for title update {} of this game; this game has no title "
+                "update. Install title update {} with {} and the cheats show here.",
+                who, n, n, where);
   } else if (forced_tu < 0 && has0) {
     f.label = "Trainer is for another version of this game";
-    f.help = who + " was made for the game without a title update, and a title "
-             "update is installed. Switch the update off in " + where +
-             " to use these cheats.";
+    f.help = TF("{} was made for the game without a title update, and a title update is "
+                "installed. Switch the update off in {} to use these cheats.",
+                who, where);
   } else {
     f.label = "Trainer is for another version of this game";
-    f.help = who + " was made for " +
-             (n.empty() ? std::string("the game without a title update")
-                        : "title update " + n) +
-             "; this game is title update " + std::to_string(f.game_tu) +
-             " (ps5_trainer_tu).";
+    f.help = n.empty() ? TF("{} was made for the game without a title update; this game "
+                            "is title update {} (ps5_trainer_tu).",
+                            who, f.game_tu)
+                       : TF("{} was made for title update {}; this game is title update "
+                            "{} (ps5_trainer_tu).",
+                            who, n, f.game_tu);
   }
   return f;
 }
@@ -950,7 +955,7 @@ bool Download(uint32_t title_id, const RepoFile& f, std::string* error) {
   }
   const Info info = ReadTrainer(plan.path);
   if (!info.ok) {
-    *error = "the file is not a trainer (" + info.error + ")";
+    *error = TF("the file is not a trainer ({})", info.error);
     std::remove(plan.path.c_str());
     return false;
   }
@@ -1157,7 +1162,7 @@ void PackThread() {
            res.error.empty() ? "" : " (" + res.error + ")");
     if (st == PackStage::kDone) {  // XPS360 nt
       xps360::xui::notify::Event(
-          fmt::format("Trainers Pack downloaded: {} games", res.games_on_console));
+          TF("Trainers Pack downloaded: {} games", res.games_on_console));
     }
     pk.stage = int(st);
     g_pack_running = false;
@@ -1190,15 +1195,16 @@ void PackThread() {
     const auto l0 = std::chrono::steady_clock::now();
     if (!HttpGetText(std::string(kRepoApi) + "git/trees/" + commit + "?recursive=1", &status,
                      &body, &error, 16 << 20)) {
-      res.error = "GitHub did not answer (" + error + ")";
+      res.error = TF("GitHub did not answer ({})", error);
       finish(PackStage::kFailed);
       return;
     }
     if (status != 200) {
       res.error = status == 403 || status == 429
-                      ? "GitHub's limit for this hour was reached (HTTP " +
-                            std::to_string(status) + "); try again later"
-                      : "GitHub answered HTTP " + std::to_string(status);
+                      ? TF("GitHub's limit for this hour was reached (HTTP {}); try again "
+                           "later",
+                           status)
+                      : TF("GitHub answered HTTP {}", status);
       finish(PackStage::kFailed);
       return;
     }
@@ -1349,7 +1355,7 @@ void PackThread() {
     return;
   }
   if (res.failed && !res.fetched && !res.updated && !todo.empty()) {
-    res.error = std::to_string(res.failed) + " trainers not downloaded";
+    res.error = TF("{} trainers not downloaded", res.failed);
     finish(PackStage::kFailed);
     return;
   }
@@ -1735,8 +1741,11 @@ void WatchRunning(KernelState* ks, uint32_t running_fn, const std::vector<int>& 
     std::string tu;
     for (int t : tus) tu += (tu.empty() ? "" : ", ") + std::to_string(t);
     const std::string why =
-        "The trainer stopped itself: it was made for another version of this game" +
-        (tu.empty() ? std::string() : " (title update " + tu + ")") + ".";
+        tu.empty() ? TF("The trainer stopped itself: it was made for another version of "
+                        "this game.")
+                   : TF("The trainer stopped itself: it was made for another version of "
+                        "this game (title update {}).",
+                        tu);
     XELOGW("XPS360 trainer: {}", why);
     SetState(State::kStopped, why);
     return;
@@ -1832,7 +1841,7 @@ void Launch(KernelState* ks, xe::patcher::PluginLoader* loader, uint32_t title_i
   }
   if (path.empty()) {
     XELOGW("XPS360 trainer: ps5_trainer is on but {} has no .xex", Dir(title_id));
-    SetState(State::kFailed, "No trainer file in " + Dir(title_id) + ".");
+    SetState(State::kFailed, TF("No trainer file in {}.", Dir(title_id)));
     return;
   }
   const auto t0 = std::chrono::steady_clock::now();

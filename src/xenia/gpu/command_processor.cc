@@ -485,6 +485,19 @@ void CommandProcessor::SetZPDMode(ZPDMode mode) {
       "occlusion_query", std::string(mode_str));
 }
 
+// XPS360 ac2 sync impl: Emulator::PrepareLaunch, after xps360_gamefix's
+// options; no guest GPU commands yet, so no query is open.
+void CommandProcessor::Xps360SyncZPDModeFromCvar() {
+  const ZPDMode mode = ParseZPDMode();
+  if (mode == cached_zpd_mode_) {
+    return;
+  }
+  cached_zpd_mode_ = mode;
+  zpd_mode_ = mode;
+  XELOGI("XPS360 ac2: occlusion_query is now \"{}\" for this game",
+         cvars::occlusion_query);
+}
+
 void CommandProcessor::SetDesiredSwapPostEffect(
     SwapPostEffect swap_post_effect) {
   if (swap_post_effect_desired_ == swap_post_effect) {

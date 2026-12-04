@@ -36,8 +36,8 @@
 // Dev builds: "0.1.0" (shown "Build 0.1.0"). Public releases: the GitHub tag,
 // "v1.0", "v1.1", ... (shown as it is); any public release is newer than any
 // dev build.
-#define XPS360_VERSION_TEXT "v1.0"  // XPS360 rel1: first public release
-#define XPS360_BUILD_NUMBER 2
+#define XPS360_VERSION_TEXT "v1.4"  // v1.4: 17 languages, aim assist, Arcade full game, frame gen pacing, game fixes
+#define XPS360_BUILD_NUMBER 6
 
 namespace xps360::xui::updater {
 
@@ -111,6 +111,9 @@ struct Release {
   std::vector<std::string> notes;  // a line each
   std::vector<File> files;
   int64_t total = 0;  // bytes of all files
+  // XPS360 upd2 (the XPSemu way): a GitHub release: files[0] is the app zip
+  // <TITLE_ID>.zip; the install unpacks its app folder over the app.
+  bool zip = false;
 };
 
 enum class Stage {

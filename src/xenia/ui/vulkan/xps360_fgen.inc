@@ -27,6 +27,17 @@
  * a game's toml / the dashboard's Game Options), ps5_frame_gen_dump (0, a   *
  * test tool: N triples of real / generated / real frames as PPM in          *
  * /data/xps360/fg). Log: "XPS360 fgen:" status every 10 s while on.         *
+ *                                                                            *
+ * XPS360 lsfg (2026-11-30, v1.2, issue #4): two more methods behind the same *
+ * pacing, copy and present (ps5_frame_gen_method; xps360_fgen_methods.h):   *
+ * 1 = Lossless Scaling frame generation (the player's own Lossless.dll in   *
+ * /data/xps360/lossless), 2 = AMD FSR 3 frame interpolation - both adapted  *
+ * from PS5SX2 by Swordpdf. MihawkGen (0) stays parked behind                 *
+ * ps5_frame_gen_allowed; 1 and 2 are not. The new real frame is copied into *
+ * the generator's frame image and the generator runs on it (it keeps its own *
+ * history); in the generated paint its frame (halfway between the last two)  *
+ * is copied into `out` and drawn. Everything else above (30 fps only, the   *
+ * Guide, the back-off, one generated frame per real one) is the same.       *
  ******************************************************************************
  */
 
@@ -43,6 +54,12 @@
 #include "xenia/ui/vulkan/mihawkgen/framegen.h"
 #include "xenia/ui/vulkan/mihawkgen/network_fgw.h"
 #include "xenia/ui/vulkan/xps360_fgen_vk.h"
+#include "xenia/ui/vulkan/xps360_fgen_methods.h"  // XPS360 lsfg
+
+// XPS360 fg2x: what the TV said about 120 Hz (app_ps5/vclock_ps5.cc): -2 =
+// never asked - the driver asks only when the app's param.json declares
+// high-frame-rate output.
+extern "C" int xps360_tv_120hz_answer;
 
 DEFINE_bool(ps5_frame_gen, false,
             "XPS360 fgen: frame generation (MihawkGen, GPL-3.0-or-later). A "
@@ -60,7 +77,18 @@ DEFINE_bool(ps5_frame_gen_allowed, false,
             "XPS360");
 DEFINE_int32(ps5_frame_gen_game, -1,
              "XPS360 fgen: this game's frame generation (for a game's toml): "
-             "-1 = as all games (ps5_frame_gen), 0 = off, 1 = on.",
+             "-1 = as all games (ps5_frame_gen), 0 = off, 1 = on with "
+             "ps5_frame_gen_method, 2 = on with Lossless Scaling, 3 = on with "
+             "AMD FSR 3 (XPS360 lsfg: 1 + the method).",
+             "XPS360");
+// XPS360 lsfg: which generator. 0 (the default) is MihawkGen, which is
+// parked (ps5_frame_gen_allowed), so ps5_frame_gen = true alone still
+// generates nothing; the dashboard writes 1 or 2 with it.
+DEFINE_int32(ps5_frame_gen_method, 0,
+             "XPS360 lsfg: the frame generation method: 0 = MihawkGen (parked: "
+             "needs ps5_frame_gen_allowed), 1 = Lossless Scaling (your own "
+             "Lossless.dll in /data/xps360/lossless), 2 = AMD FSR 3 frame "
+             "interpolation.",
              "XPS360");
 DEFINE_int32(ps5_frame_gen_dump, 0,
              "XPS360 fgen test tool: save N triples (real frame before, "
@@ -82,6 +110,25 @@ DEFINE_int32(ps5_frame_gen_safe, 0,
              "bad failures (fast camera turns; over 2% of the picture), 2 = "
              "strict (also ghost halos round walking people; over 0.6%).",
              "XPS360");
+// XPS360 fgfix: Lossless Scaling / FSR 3 through MihawkGen's resolve pass
+// (scene cut, static pixels from the real frame, broken tiles replaced
+// locally; never the whole frame).
+DEFINE_bool(ps5_frame_gen_cleanup, true,
+            "XPS360 fgfix: Lossless Scaling / AMD FSR 3 frames cleaned up: "
+            "scene cuts, static pixels (HUD) and broken tiles from the real "
+            "frame (false: the frame as the generator made it).",
+            "XPS360");
+// XPS360 lsfgperf: test knob - Lossless Scaling's optical flow size.
+DEFINE_double(ps5_frame_gen_lsfg_flow, 0.0,
+              "XPS360 lsfgperf: Lossless Scaling's optical flow at this share "
+              "of the frame's size (0.25-1; 0 = automatic).",
+              "XPS360");
+// XPS360 lsfgq: Lossless Scaling's shader set.
+DEFINE_bool(ps5_frame_gen_lsfg_quality, true,
+            "XPS360 lsfgq: Lossless Scaling frame generation with its quality "
+            "shader set (four channels: fewer broken edges; more GPU). False = "
+            "the performance set.",
+            "XPS360");
 DEFINE_bool(ps5_frame_gen_keep_static, true,
             "XPS360 fgen (fix 2): pixels that did not change between the two "
             "real frames (the HUD, menus, text) are shown from the real frame, "
@@ -102,11 +149,27 @@ namespace ui {
 namespace vulkan {
 
 bool Xps360FrameGenAllowed() { return cvars::ps5_frame_gen_allowed; }
-bool Xps360FrameGenOn() {
-  if (!cvars::ps5_frame_gen_allowed) return false;  // XPS360 fgoff
-  return cvars::ps5_frame_gen_game >= 0 ? cvars::ps5_frame_gen_game != 0
-                                        : cvars::ps5_frame_gen;
+// XPS360 lsfg: the method this game runs, -1 = off. MihawkGen only with
+// ps5_frame_gen_allowed (XPS360 fgoff); Lossless Scaling and FSR 3 always.
+int32_t Xps360FrameGenMethod() {
+  const int32_t game = cvars::ps5_frame_gen_game;
+  int32_t method;
+  if (game >= 2) {
+    method = game - 1;
+  } else if (game == 0 || (game < 0 && !cvars::ps5_frame_gen)) {
+    return -1;
+  } else {
+    method = cvars::ps5_frame_gen_method;
+  }
+  if (method == fgm::kMethodLossless || method == fgm::kMethodFsr3) {
+    return method;
+  }
+  if (method == fgm::kMethodMihawkGen && cvars::ps5_frame_gen_allowed) {
+    return method;
+  }
+  return -1;
 }
+bool Xps360FrameGenOn() { return Xps360FrameGenMethod() >= 0; }
 // XPS360 gset: generated frames made this process (the performance overlay).
 std::atomic<uint64_t> xps360_fg_generated_total{0};
 
@@ -176,10 +239,15 @@ struct VulkanPresenter::Xps360Fg {
   uint32_t state = kWarming;
   bool copy_pending = false;
   uint64_t pending_serial = 0;
+  uint32_t hold = 1;  // XPS360 fg120b: the band in use (vblanks a picture)
 
   // ---- status, every 10 s
   uint64_t status_tick = 0;
   uint32_t real = 0, generated = 0, states[kStateCount] = {};
+  // XPS360 fg2x: frames after a hitch (a late frame) generated through, quick
+  // frames (well under the band after the one before) shown as they are, and
+  // the Guide's repaints (no longer counted as real frames).
+  uint32_t hitches = 0, quick = 0, guide_paints = 0;
   double gpu_sum = 0.0, gpu_max = 0.0;
   uint32_t gpu_n = 0;
   double rate = 0.0;
@@ -196,6 +264,59 @@ struct VulkanPresenter::Xps360Fg {
   bool first_logged = false;
   bool dump_armed = false;
   uint64_t dump_go_check = 0;
+
+  // ---- XPS360 fgfix: the shown-sequence test tool (/data/xps360/fgseq.go:
+  // the next kSeq pictures handed to the presenter, in submission order).
+  static constexpr uint32_t kSeq = 10;
+  VkBuffer seq_buffer = VK_NULL_HANDLE;
+  VkDeviceMemory seq_memory = VK_NULL_HANDLE;
+  void* seq_map = nullptr;
+  uint64_t seq_size = 0;
+  uint32_t seq_left = 0, seq_n = 0, seq_w = 0, seq_h = 0, seq_runs = 0;
+  uint64_t seq_submission = 0, seq_go_check = 0;
+  bool seq_rgba8[kSeq] = {}, seq_gen[kSeq] = {};
+  uint64_t seq_tag[kSeq] = {}, seq_serial[kSeq] = {};
+
+  // ---- XPS360 lsfg: the other methods (Lossless Scaling, FSR 3)
+  int32_t method = -1;                   // the method in use (-1: off)
+  std::unique_ptr<fgm::Generator> other;  // its generator (paint thread)
+  bool method_failed[3] = {};            // could not start: off this session
+  uint64_t fed_serial = 0;  // the last real frame given to `other`
+  uint32_t fed_run = 0;     // frames given in a row since its reset
+  // XPS360 fgfix: Xps360FgSetup makes only the resolve pass and its images
+  // (no MihawkGen context) - for the other methods' cleanup.
+  bool resolve_only = false;
+  // XPS360 fgfix: the order on screen. The generated picture made from real
+  // frames A and B must come after A and before B. The paint that gets B
+  // first (fresh: a guest frame tag above the last one fed) feeds it and
+  // shows the generated picture; the next paint shows B itself (its copy in
+  // hist[newest], whatever newer frame the mailbox holds by then). With the
+  // guest output thread painting, B arrives in the generated paint (as
+  // before); with the UI thread painting (after the Guide, an overlay), B
+  // often arrived only in the real paint after the generated one was already
+  // made from the frame before - the picture went back half a frame after
+  // the newer one was shown: the flicker.
+  // What the next paints show, in order (one a paint): the generated
+  // picture (`out`) or a real frame (hist[slot]). A new frame queues its
+  // generated picture and itself behind a real frame not shown yet, so a
+  // frame that arrives a paint early never skips the one before.
+  uint64_t fed_tag = 0;
+  uint32_t q_n = 0;
+  bool q_gen[3] = {};
+  uint32_t q_slot[3] = {};
+  // Lossless Scaling's optical flow above 2560x1440 (PS5SX2 318): the full
+  // size first, 75 % then 50 % once the game falls short of 30 with it
+  // (kept in /data/xps360/cache/lsfg-flow.txt).
+  float lsfg_flow = 1.0f;
+  bool lsfg_flow_read = false;
+  uint32_t lsfg_short = 0;
+  // XPS360 lsfgq: the quality set could not be made: the performance set
+  // for this session (not tried again every frame).
+  bool lsfgq_failed = false;
+  // XPS360 lsfgperf: the paint thread's time recording a method's frame
+  // (copy in, the generator's passes, copy out), for the status line.
+  double cpu_sum = 0.0, cpu_max = 0.0;
+  uint32_t cpu_n = 0;
 
   void ResetPacing(uint32_t why) {
     count = 0;
@@ -275,6 +396,10 @@ void VulkanPresenter::Xps360FgRelease() {
     fg_context_destroy(f->ctx);
     f->ctx = nullptr;
   }
+  f->other.reset();  // XPS360 lsfg
+  f->fed_run = 0;
+  f->fed_tag = 0;  // XPS360 fgfix
+  f->q_n = 0;
   if (f->queries && f->destroy_query_pool) {
     f->destroy_query_pool(device, f->queries, nullptr);
   }
@@ -290,6 +415,16 @@ void VulkanPresenter::Xps360FgRelease() {
   }
   f->dump_map = nullptr;
   f->dump_submission = 0;
+  // XPS360 fgfix: the shown-sequence tool's buffer (a capture in progress is
+  // dropped).
+  if (f->seq_buffer) dfn.vkDestroyBuffer(device, f->seq_buffer, nullptr);
+  if (f->seq_memory) dfn.vkFreeMemory(device, f->seq_memory, nullptr);
+  f->seq_buffer = VK_NULL_HANDLE;
+  f->seq_memory = VK_NULL_HANDLE;
+  f->seq_map = nullptr;
+  f->seq_size = 0;
+  f->seq_left = f->seq_n = 0;
+  f->seq_submission = 0;
   if (f->resolve) dfn.vkDestroyPipeline(device, f->resolve, nullptr);
   if (f->pipeline_layout) {
     dfn.vkDestroyPipelineLayout(device, f->pipeline_layout, nullptr);
@@ -327,7 +462,7 @@ void VulkanPresenter::Xps360FgRelease() {
 bool VulkanPresenter::Xps360FgSetup(uint32_t width, uint32_t height) {
   Xps360Fg& f = *xps360_fg_;
   if (f.failed) return false;
-  if (f.ctx && f.w == width && f.h == height) return true;
+  if (f.ctx && !f.resolve_only && f.w == width && f.h == height) return true;
   const auto t0 = std::chrono::steady_clock::now();
   Xps360FgRelease();
   const VulkanInstance* instance = vulkan_device_->vulkan_instance();
@@ -359,10 +494,13 @@ bool VulkanPresenter::Xps360FgSetup(uint32_t width, uint32_t height) {
   f.hist[1] = GuestOutputImage::Create(vulkan_device_, width, height,
                                        kGuestOutputFormat,
                                        VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+  // fgfix: TRANSFER_DST - the other methods' frame is copied in.
   f.gen = GuestOutputImage::Create(vulkan_device_, width, height,
-                                   VK_FORMAT_R8G8B8A8_UNORM, 0);
+                                   VK_FORMAT_R8G8B8A8_UNORM,
+                                   VK_IMAGE_USAGE_TRANSFER_DST_BIT);
   f.out = GuestOutputImage::Create(vulkan_device_, width, height,
-                                   VK_FORMAT_R8G8B8A8_UNORM, 0);
+                                   VK_FORMAT_R8G8B8A8_UNORM,
+                                   VK_IMAGE_USAGE_TRANSFER_DST_BIT);
   if (!f.hist[0] || !f.hist[1] || !f.gen || !f.out) return fail("no images");
   {
     // The resolve pass: layout, pipeline, sets, the cut counters.
@@ -459,6 +597,12 @@ bool VulkanPresenter::Xps360FgSetup(uint32_t width, uint32_t height) {
       f.rb_map = static_cast<uint32_t*>(rb);
     }
   }
+  if (f.resolve_only) {  // XPS360 fgfix: the resolve pass only
+    f.w = width;
+    f.h = height;
+    f.hist_serial[0] = f.hist_serial[1] = 0;
+    return true;
+  }
   fg_create_info info = {};
   info.device = device;
   info.physical_device = vulkan_device_->physical_device();
@@ -505,7 +649,8 @@ bool VulkanPresenter::Xps360FgSetup(uint32_t width, uint32_t height) {
 // The guest output thread, once for each new real frame, before its paint.
 // True: paint a generated frame first.
 bool VulkanPresenter::Xps360FgBeforePaint() {
-  const bool on = Xps360FrameGenOn();
+  const int32_t method = Xps360FrameGenMethod();  // XPS360 lsfg
+  const bool on = method >= 0;
   if (!on && !xps360_fg_) return false;
   if (!xps360_fg_) {
     xps360_fg_.reset(new Xps360Fg());
@@ -513,24 +658,70 @@ bool VulkanPresenter::Xps360FgBeforePaint() {
   Xps360Fg& f = *xps360_fg_;
   const uint64_t now = xps360_vclock::Ticks();
   const uint64_t freq = xps360_vclock::TickFrequency();
-  if (on != f.was_on) {
+  if (on != f.was_on || (on && method != f.method)) {
     f.was_on = on;
-    XELOGI("XPS360 fgen: frame generation {} (ps5_frame_gen {}, "
-           "ps5_frame_gen_game {}, ps5_frame_gen_allowed {})",
-           on ? "on" : "off", cvars::ps5_frame_gen, cvars::ps5_frame_gen_game,
-           cvars::ps5_frame_gen_allowed);
+    XELOGI("XPS360 fgen: frame generation {}{} (ps5_frame_gen {}, "
+           "ps5_frame_gen_game {}, ps5_frame_gen_method {}, "
+           "ps5_frame_gen_allowed {})",
+           on ? "on: " : "off", on ? fgm::MethodName(method) : "",
+           cvars::ps5_frame_gen, cvars::ps5_frame_gen_game,
+           cvars::ps5_frame_gen_method, cvars::ps5_frame_gen_allowed);
+    if (on) {
+      // XPS360 fg2x (issue #12: "fg120: asking for 120 Hz", then 59940 mHz
+      // and no TV answer line at all): the output rate frame generation
+      // works with, and why.
+      const uint64_t p =
+          xps360_vclock::display_period_ticks.load(std::memory_order_relaxed);
+      const double hz = p ? double(freq) / double(p) : 0.0;
+      XELOGI("XPS360 fgen: output {:.2f} Hz; 120 Hz: {}", hz,
+             xps360_tv_120hz_answer == -2
+                 ? "never asked - this install's param.json does not declare "
+                   "120 Hz output (an older package updated in place: "
+                   "install the full package again)"
+             : xps360_tv_120hz_answer > 0
+                 ? (hz > 100.0 ? "the TV supports it, in use"
+                               : "the TV supports it, not asked for this "
+                                 "start (ps5_120hz_fps_patches off or the "
+                                 "trainer on)")
+                 : "the TV does not support it (" +
+                       std::to_string(xps360_tv_120hz_answer) + ")");
+    }
+    // XPS360 lsfg: another method - the paint thread makes its generator
+    // (the old one is freed there, Xps360FgRecord).
+    f.method = method;
+    f.fed_run = 0;
     f.ResetPacing(Xps360Fg::kWarming);
     f.last_tick = 0;
     f.status_tick = now;
+    if (method == fgm::kMethodLossless) {
+      // What Lossless.dll and the device give, once, for the log.
+      const fgm::LosslessProbe& p = fgm::ProbeLossless();
+      if (!p.ok) {
+        XELOGW("XPS360 lsfg: Lossless Scaling frame generation is "
+               "unavailable: {}: {}{} - frame generation stays off",
+               p.path, p.status,
+               p.installed ? ""
+                           : " (copy your own Lossless.dll from the Lossless "
+                             "Scaling Steam app into /data/xps360/lossless)");
+      } else {
+        XELOGI("XPS360 lsfg: {}: {} bytes, {} shaders read in {:.0f} ms "
+               "(SPIR-V {}.{}; capabilities: {}); device: {}",
+               p.path, p.bytes, p.shaders, p.ms, (p.spirv_version >> 16) & 0xff,
+               (p.spirv_version >> 8) & 0xff, p.capabilities,
+               fgm::LosslessDeviceState().asked
+                   ? fgm::LosslessDeviceState().text
+                   : std::string("not asked for at start-up"));
+      }
+    }
   }
   if (!on) {
+    f.method = -1;  // XPS360 lsfg
     xps360_vclock::governor::fg_active.store(0, std::memory_order_relaxed);
     return false;
   }
   const uint64_t len = f.last_tick ? now - f.last_tick : 0;
   f.last_tick = now;
   ++f.serial;
-  ++f.real;
   // Status line every 10 s.
   if (now - f.status_tick >= 10 * freq) {
     const double s = double(now - f.status_tick) / double(freq);
@@ -548,6 +739,18 @@ bool VulkanPresenter::Xps360FgBeforePaint() {
            f.real, f.generated, s, f.rate, double(f.real + f.generated) / s,
            f.gpu_n ? f.gpu_sum / f.gpu_n : 0.0, f.gpu_max, f.gpu_n, late, f.w,
            f.h, Xps360Fg::kStateNames[top]);
+    // XPS360 fg2x: how the cadence held. A steady 30 fps game on a 60 Hz TV
+    // (or 120 Hz) wants generated = real; each frame without one is counted
+    // by why.
+    XELOGI("XPS360 fgen: pacing: {} of {} real frames got a generated one "
+           "(band {} vblank{} a picture); not generated: warming {}, uneven "
+           "{}, other rate {}, 60 fps {}; {} late frames (hitches) generated "
+           "through, {} quick frames shown as they are; {} Guide repaints",
+           f.generated, f.real, f.hold, f.hold == 1 ? "" : "s",
+           f.states[Xps360Fg::kWarming], f.states[Xps360Fg::kUneven],
+           f.states[Xps360Fg::kOtherRate], f.states[Xps360Fg::kIdle60],
+           f.hitches, f.quick, f.guide_paints);
+    f.hitches = f.quick = f.guide_paints = 0;
     // fgpol: the frames' verdicts (GPU, read back a few frames later).
     XELOGI("XPS360 fgen: quality: {} of {} generated frames fell back to the "
            "real frame (safe {}), failed area mean {:.2f}% max "
@@ -557,11 +760,44 @@ bool VulkanPresenter::Xps360FgBeforePaint() {
            f.judged ? f.motion_sum / f.judged : 0.0);
     f.fallbacks = f.judged = 0;
     f.bad_sum = f.bad_max = f.motion_sum = 0.0;
+    if (f.cpu_n) {
+      XELOGI("XPS360 lsfgperf: {} recorded {} frames, paint thread {:.3f} ms "
+             "a frame (max {:.3f})",
+             fgm::MethodName(f.method), f.cpu_n, f.cpu_sum / f.cpu_n,
+             f.cpu_max);
+    }
+    f.cpu_sum = f.cpu_max = 0.0;
+    f.cpu_n = 0;
+    // XPS360 lsfg (PS5SX2 318): Lossless Scaling above 2560x1440 - two
+    // windows in a row generating with the game under 28.5 fps: the optical
+    // flow at 75 %, then 50 % of the frame's size (made again at the next
+    // paint), kept for the next games. Before the back-off counts it.
+    bool flow_stepped = false;
+    if (f.method == fgm::kMethodLossless && top == Xps360Fg::kGenerating &&
+        uint64_t(f.w) * f.h > 2560u * 1440u && f.lsfg_flow > 0.5f) {
+      f.lsfg_short = f.rate < 28.5 ? f.lsfg_short + 1 : 0;
+      if (f.lsfg_short >= 2) {
+        f.lsfg_short = 0;
+        const float was = f.lsfg_flow;
+        f.lsfg_flow = f.lsfg_flow > 0.75f ? 0.75f : 0.5f;
+        flow_stepped = true;
+        f.bad_windows = 0;
+        XELOGW("XPS360 lsfg: the game ran at {:.1f} fps for 20 s with the "
+               "optical flow at {:.0f}% of the frame's size: {:.0f}% from now "
+               "on (kept in /data/xps360/cache/lsfg-flow.txt)",
+               f.rate, was * 100.0f, f.lsfg_flow * 100.0f);
+        mkdir("/data/xps360/cache", 0777);
+        if (FILE* lf = std::fopen("/data/xps360/cache/lsfg-flow.txt", "wb")) {
+          std::fprintf(lf, "%ux%u %.2f\n", f.w, f.h, f.lsfg_flow);
+          std::fclose(lf);
+        }
+      }
+    }
     // XPS360 fgen fix 3, back-off: a window that generated most of the time
     // but could not hold the cadence (the game under 28.5 fps, or over 5% of
     // the pictures waiting 2+ vblanks for their turn). Three in a row: off
     // for the session.
-    if (!f.backed_off && top == Xps360Fg::kGenerating) {
+    if (!f.backed_off && top == Xps360Fg::kGenerating && !flow_stepped) {
       const bool bad =
           f.rate < 28.5 || double(late) > 0.05 * double(f.generated + 1);
       f.bad_windows = bad ? f.bad_windows + 1 : 0;
@@ -587,13 +823,34 @@ bool VulkanPresenter::Xps360FgBeforePaint() {
     xps360_vclock::governor::fg_active.store(0, std::memory_order_relaxed);
     return false;
   };
-  if (f.failed) return idle(Xps360Fg::kFailed);
+  // XPS360 fg2x: with the Guide up the UI thread repaints the game's last
+  // frame 60 times a second and each repaint came here as a "real frame"
+  // (issue #12's log: "814 real + 46 generated ... 85.9 pictures a second,
+  // mostly Guide up" - more than a 60 Hz TV can show). Counted apart now.
+  const bool guide_up =
+      xps360_guest_output_overlay.load(std::memory_order_acquire) != nullptr;
+  if (guide_up) {
+    ++f.guide_paints;
+  } else {
+    ++f.real;
+  }
+  // XPS360 lsfg: `failed` is MihawkGen's; the others fail one by one.
+  if (f.method == fgm::kMethodMihawkGen ? f.failed
+                                        : f.method_failed[f.method]) {
+    return idle(Xps360Fg::kFailed);
+  }
   if (f.backed_off) return idle(Xps360Fg::kBackedOff);
-  if (xps360_guest_output_overlay.load(std::memory_order_acquire)) {
+  if (guide_up) {
     f.count = 0;
     return idle(Xps360Fg::kGuide);
   }
-  if (!len || len > freq / 10) {
+  // XPS360 fg2x: only a real pause (loading, a menu stall: a quarter of a
+  // second) starts the measuring over. A hitch (one late frame, 50-250 ms)
+  // used to throw the 8 frames of history away (100 ms) or fail the
+  // evenness test for the next 8 frames - each one cost 8-11 generated
+  // pictures (Lossless Scaling also re-feeds 2 frames after any gap), the
+  // 44-57 pictures a second windows of issue #12 in a 2D scroller.
+  if (!len || len > freq / 4) {
     f.count = 0;
     return idle(Xps360Fg::kWarming);
   }
@@ -605,30 +862,90 @@ bool VulkanPresenter::Xps360FgBeforePaint() {
   const uint64_t median =
       (sorted[Xps360Fg::kHistory / 2 - 1] + sorted[Xps360Fg::kHistory / 2]) /
       2;
-  uint32_t even = 0;
-  for (uint64_t v : f.history) {
-    const uint64_t off = v > median ? v - median : median - v;
-    even += off * 5 < median;  // within a fifth
+  // XPS360 fg120b: the game's own frame time (governor, from its swaps)
+  // when fresh; the presenter's arrivals only as the fallback.
+  uint64_t game_ticks = median;
+  {
+    const uint64_t gt = xps360_vclock::governor::game_frame_ticks.load(
+        std::memory_order_relaxed);
+    const uint64_t at = xps360_vclock::governor::game_frame_at.load(
+        std::memory_order_relaxed);
+    if (gt && at && now >= at && now - at < freq / 10) game_ticks = gt;
   }
-  f.rate = double(freq) / double(median);
-  if (even < (f.engaged ? 6u : 7u)) return idle(Xps360Fg::kUneven);
+  f.rate = double(freq) / double(game_ticks);
   uint64_t period =
       xps360_vclock::display_period_ticks.load(std::memory_order_relaxed);
   if (!period) period = uint64_t(double(freq) / 59.94);
-  const double r = double(median) / double(period);
+  const double r = double(game_ticks) / double(period);
   // A game at 60 (one vblank a frame): idle, nothing copied or made.
   if (r < 1.5) return idle(Xps360Fg::kIdle60);
   // Only 30 on the ~60 Hz display: never more than 60 pictures a second.
   // fix 1: 1.88-2.12 (a game a little faster than 30 would pile pictures up
   // behind the one-vblank-each flip rule).
-  if (r < 1.88 || r > 2.12) return idle(Xps360Fg::kOtherRate);
+  // XPS360 fg120: on the ~120 Hz display (xps360_main.cc asks for it while
+  // frame generation is on) 2 vblanks a frame is a 60 fps game: real,
+  // generated, real... a vblank each, 120 shown. 4 vblanks a frame is a 30
+  // fps game: each picture held 2 vblanks (governor fg_hold), 60 shown.
+  // fg120b: the band follows the game's rate (30 <-> 60 at once, with a
+  // little hysteresis: a band in use is kept within +-0.2 / 0.4 vblanks).
+  const bool hz120 = period * 100 < freq;
+  uint32_t hold;
+  if (hz120 && r >= (f.hold == 2 ? 3.6 : 3.76) &&
+      r <= (f.hold == 2 ? 4.4 : 4.24)) {
+    hold = 2;
+  } else if (r >= (f.hold == 1 ? 1.8 : 1.88) &&
+             r <= (f.hold == 1 ? 2.2 : 2.12)) {
+    hold = 1;
+  } else {
+    return idle(Xps360Fg::kOtherRate);
+  }
+  if (hold != f.hold) {
+    // The presenter's arrivals change rate now: measure them again (8
+    // frames) before generating in the new band.
+    XELOGI("XPS360 fg120b: game at {:.1f} fps: pictures held {} vblank{} "
+           "each now (was {})",
+           f.rate, hold, hold == 1 ? "" : "s", f.hold);
+    f.hold = hold;
+    f.count = 0;
+    return idle(Xps360Fg::kWarming);
+  }
+  // XPS360 fg2x: evenness counts only QUICK frames - ones that came less
+  // than 3/4 of the band after the frame before (1.5 vblanks at hold 1, 3 at
+  // hold 2): two flips would then share one picture slot and pile up. A
+  // late frame (a hitch) is no reason to stop: its generated picture still
+  // goes between the two real ones, a vblank each. Was: 7 (to start) / 6 (to
+  // stay) of the last 8 intervals within a fifth of their median, so a
+  // single hitch (a long interval, then a short catch-up one) idled it for
+  // up to 8 frames, and the frames after it lost their feed too.
+  const uint64_t quick_ticks = period * hold * 3 / 2;
+  uint32_t quick = 0;
+  for (uint64_t v : f.history) quick += v < quick_ticks;
+  if (quick > (f.engaged ? 2u : 1u)) return idle(Xps360Fg::kUneven);
+  xps360_vclock::governor::fg_hold.store(hold, std::memory_order_relaxed);
   f.engaged = true;
+  f.copy_pending = true;  // fed either way: the next frame can generate
+  f.pending_serial = f.serial;
+  if (len < quick_ticks) {
+    // This frame came quickly: shown as it is (still given to the generator
+    // so the chain goes on), no generated picture before it.
+    f.state = Xps360Fg::kUneven;
+    ++f.states[Xps360Fg::kUneven];
+    ++f.quick;
+    xps360_vclock::governor::fg_active.store(0, std::memory_order_relaxed);
+    return false;
+  }
   f.state = Xps360Fg::kGenerating;
   ++f.states[Xps360Fg::kGenerating];
-  f.copy_pending = true;
-  f.pending_serial = f.serial;
+  if (len > game_ticks + game_ticks / 4) ++f.hitches;
   // A generated frame needs the previous real frame copied already.
-  const bool make = f.hist_serial[f.newest] == f.serial - 1 && f.ctx;
+  bool make = f.hist_serial[f.newest] == f.serial - 1 && f.ctx;
+  if (f.method != fgm::kMethodMihawkGen) {
+    // XPS360 lsfg: the generator was given the previous real frame and
+    // enough before it to make the one between that and this.
+    make = f.other && f.other->method() == f.method &&
+           f.fed_serial == f.serial - 1 &&
+           f.fed_run >= f.other->frames_before_output();
+  }
   // fix 1: the flip wrap gives every picture a vblank of its own.
   xps360_vclock::governor::fg_active.store(make ? 1 : 0,
                                            std::memory_order_relaxed);
@@ -673,76 +990,129 @@ VulkanPresenter::Xps360FgRecord(VkCommandBuffer cb,
     }).detach();
   }
   const bool gen = xps360_fg_generated_paint_;
-  if (!f.copy_pending && !gen) return src;
-  const VkExtent2D ext = src->extent();
-  if (!Xps360FgSetup(ext.width, ext.height)) {
-    f.copy_pending = false;
-    return src;
+  const uint64_t entry_tag = gov_frame;  // fgfix: the guest frame acquired
+  // XPS360 fgfix: test tool - the pictures this paint and the next ones hand
+  // to the presenter (copied after this function's own work, in submission
+  // order = flip order), written as fgseq/sNN-<run>-<g|r>.ppm.
+  if (f.seq_submission &&
+      paint_context_.completion_timeline.UpdateAndGetCompletedSubmission() >=
+          f.seq_submission) {
+    f.seq_submission = 0;
+    VkMappedMemoryRange range = {};
+    range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+    range.memory = f.seq_memory;
+    range.size = VK_WHOLE_SIZE;
+    dfn.vkInvalidateMappedMemoryRanges(device, 1, &range);
+    const size_t n = size_t(f.seq_w) * f.seq_h;
+    auto data = std::make_shared<std::vector<uint32_t>>(n * f.seq_n);
+    std::memcpy(data->data(), f.seq_map, n * f.seq_n * 4);
+    std::vector<uint8_t> rgba8(f.seq_rgba8, f.seq_rgba8 + f.seq_n);
+    std::vector<uint8_t> gens(f.seq_gen, f.seq_gen + f.seq_n);
+    std::string tags;
+    for (uint32_t i = 0; i < f.seq_n; ++i) {
+      tags += fmt::format(" {}{}/{}", f.seq_gen[i] ? "g" : "r", f.seq_tag[i],
+                          f.seq_serial[i]);
+    }
+    XELOGI("XPS360 fgfix: shown sequence {}: picture/guest frame/serial{}",
+           f.seq_runs + 1, tags);
+    const uint32_t sw = f.seq_w, sh = f.seq_h, cnt = f.seq_n,
+                   run = ++f.seq_runs;
+    std::thread([data, rgba8, gens, sw, sh, cnt, run, n] {
+      mkdir("/data/xps360/fgseq", 0777);
+      for (uint32_t i = 0; i < cnt; ++i) {
+        Xps360FgWritePpm(fmt::format("/data/xps360/fgseq/s{}-{:02}-{}.ppm",
+                                     run, i, gens[i] ? "g" : "r"),
+                         data->data() + n * i, sw, sh, !rgba8[i]);
+      }
+      XELOGI("XPS360 fgfix: shown sequence {} written ({} pictures)", run,
+             cnt);
+    }).detach();
   }
-  const uint32_t slot = uint32_t(submission % Xps360Fg::kSlots);
-  if (f.copy_pending) {
-    const uint32_t to = f.newest ^ 1;
-    GuestOutputImage& dst = *f.hist[to];
-    Xps360FgImageBarrier(dfn, cb, src->image(),
+  if (!f.seq_left && !f.seq_submission) {
+    const uint64_t t = xps360_vclock::Ticks();
+    if (t - f.seq_go_check > xps360_vclock::TickFrequency()) {
+      f.seq_go_check = t;
+      if (access("/data/xps360/fgseq.go", F_OK) == 0) {
+        unlink("/data/xps360/fgseq.go");
+        f.seq_left = Xps360Fg::kSeq;
+        f.seq_n = 0;
+        XELOGI("XPS360 fgfix: shown sequence armed");
+      }
+    }
+  }
+  auto Xps360FgSeq = [&](std::shared_ptr<GuestOutputImage> img,
+                         bool generated) {
+    if (!f.seq_left || !img) return img;
+    const VkExtent2D e = img->extent();
+    if (f.seq_n == 0) {
+      const uint64_t size = uint64_t(e.width) * e.height * 4 * Xps360Fg::kSeq;
+      if (f.seq_size != size) {
+        if (f.seq_buffer) dfn.vkDestroyBuffer(device, f.seq_buffer, nullptr);
+        if (f.seq_memory) dfn.vkFreeMemory(device, f.seq_memory, nullptr);
+        f.seq_buffer = VK_NULL_HANDLE;
+        f.seq_memory = VK_NULL_HANDLE;
+        f.seq_map = nullptr;
+        f.seq_size = 0;
+        if (util::CreateDedicatedAllocationBuffer(
+                vulkan_device_, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                util::MemoryPurpose::kReadback, f.seq_buffer, f.seq_memory) &&
+            dfn.vkMapMemory(device, f.seq_memory, 0, VK_WHOLE_SIZE, 0,
+                            &f.seq_map) == VK_SUCCESS) {
+          f.seq_size = size;
+        } else {
+          f.seq_left = 0;
+          return img;
+        }
+      }
+      f.seq_w = e.width;
+      f.seq_h = e.height;
+    }
+    if (e.width != f.seq_w || e.height != f.seq_h) return img;
+    Xps360FgImageBarrier(dfn, cb, img->image(),
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                          VK_ACCESS_MEMORY_WRITE_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_ACCESS_TRANSFER_READ_BIT);
-    Xps360FgImageBarrier(dfn, cb, dst.image(), VK_IMAGE_LAYOUT_UNDEFINED,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_ACCESS_TRANSFER_WRITE_BIT);
-    VkImageCopy region = {};
-    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.srcSubresource.layerCount = 1;
-    region.dstSubresource = region.srcSubresource;
-    region.extent = {ext.width, ext.height, 1};
-    dfn.vkCmdCopyImage(cb, src->image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       dst.image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                       &region);
-    Xps360FgImageBarrier(dfn, cb, src->image(),
+    VkBufferImageCopy bc = {};
+    bc.bufferOffset = VkDeviceSize(e.width) * e.height * 4 * f.seq_n;
+    bc.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    bc.imageSubresource.layerCount = 1;
+    bc.imageExtent = {e.width, e.height, 1};
+    dfn.vkCmdCopyImageToBuffer(cb, img->image(),
+                               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               f.seq_buffer, 1, &bc);
+    Xps360FgImageBarrier(dfn, cb, img->image(),
                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_ACCESS_SHADER_READ_BIT);
-    Xps360FgImageBarrier(dfn, cb, dst.image(),
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_ACCESS_TRANSFER_WRITE_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                             VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT);
-    f.newest = to;
-    f.hist_serial[to] = f.pending_serial;
-    f.copy_pending = false;
-  }
-  if (!gen || f.hist_serial[f.newest] != f.pending_serial ||
-      f.hist_serial[f.newest ^ 1] + 1 != f.pending_serial) {
-    return src;
-  }
-  // This slot's last timestamps (its submission has completed: the paint
-  // ring waits for it before its command buffer is reused).
-  if (f.queries && f.query_written[slot]) {
-    uint64_t ts[2] = {};
-    if (f.get_query_results(device, f.queries, slot * 2, 2, sizeof(ts), ts,
-                            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) ==
-            VK_SUCCESS &&
-        ts[1] > ts[0]) {
-      const double ms = double(ts[1] - ts[0]) * f.ns_per_tick / 1e6;
-      if (ms < 100.0) {
-        f.gpu_sum += ms;
-        f.gpu_max = std::max(f.gpu_max, ms);
-        ++f.gpu_n;
-      }
-    }
-    f.query_written[slot] = false;
-  }
+    VkBufferMemoryBarrier bb = {};
+    bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    bb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    bb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    bb.buffer = f.seq_buffer;
+    bb.size = VK_WHOLE_SIZE;
+    dfn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &bb,
+                             0, nullptr);
+    f.seq_rgba8[f.seq_n] = img == f.out;  // RGBA8; the game's are A2B10G10R10
+    f.seq_gen[f.seq_n] = generated;
+    f.seq_tag[f.seq_n] = entry_tag;
+    f.seq_serial[f.seq_n] = f.pending_serial;
+    ++f.seq_n;
+    if (--f.seq_left == 0) f.seq_submission = submission;
+    return img;
+  };
+  // XPS360 fgfix: the resolve pass's verdict read back (fgpol) and the pass
+  // itself, for MihawkGen and the other methods alike (f.gen holds the
+  // generated frame, f.hist the two real ones, f.out gets the picture).
+  auto Xps360FgReadVerdict = [&](uint32_t slot) {
   if (f.rb_map && f.rb_written[slot]) {
     VkMappedMemoryRange range = {};
     range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
@@ -759,35 +1129,20 @@ VulkanPresenter::Xps360FgRecord(VkCommandBuffer cb,
     f.motion_sum += double(c[3]) / grid;
     f.rb_written[slot] = false;
   }
-  GuestOutputImage& out = *f.out;
-  GuestOutputImage& gimg = *f.gen;
-  Xps360FgImageBarrier(dfn, cb, gimg.image(), VK_IMAGE_LAYOUT_UNDEFINED,
-                       VK_IMAGE_LAYOUT_GENERAL,
-                       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                       VK_ACCESS_SHADER_WRITE_BIT);
-  Xps360FgImageBarrier(dfn, cb, out.image(), VK_IMAGE_LAYOUT_UNDEFINED,
-                       VK_IMAGE_LAYOUT_GENERAL,
-                       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                       VK_ACCESS_SHADER_WRITE_BIT);
-  if (f.queries) {
-    dfn.vkCmdResetQueryPool(cb, f.queries, slot * 2, 2);
-    xps360_fgvk_CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                                  f.queries, slot * 2);
-  }
-  fg_frame_pair pair = {};
-  pair.prev_color = f.hist[f.newest ^ 1]->view();
-  pair.next_color = f.hist[f.newest]->view();
-  pair.t = 0.5f;
-  fg_record_generate(f.ctx, cb, slot, FG_METHOD_NEURAL, &pair, gimg.view());
+  };
+  auto Xps360FgResolve = [&](uint32_t slot, uint32_t deghost_bits,
+                             uint32_t safe_level) {
+    GuestOutputImage& out = *f.out;
+    GuestOutputImage& gimg = *f.gen;
   {
     // XPS360 fgen fix 2: the resolve pass - scene cut = the next real frame,
     // static pixels (HUD, menus) from the real frame.
     Xps360FgImageBarrier(dfn, cb, gimg.image(), VK_IMAGE_LAYOUT_GENERAL,
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_ACCESS_SHADER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                             VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_SHADER_WRITE_BIT |
+                             VK_ACCESS_TRANSFER_WRITE_BIT,
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_ACCESS_SHADER_READ_BIT);
     const VkDeviceSize count_offset =
@@ -854,8 +1209,8 @@ VulkanPresenter::Xps360FgRecord(VkCommandBuffer cb,
     pc.static_on = cvars::ps5_frame_gen_keep_static ? 1 : 0;
     pc.tiles_x = int32_t((f.w + 15) / 16);
     pc.tiles_y = int32_t((f.h + 15) / 16);
-    pc.deghost_on = cvars::ps5_frame_gen_deghost ? 1 : 0;
-    pc.safe_on = uint32_t(std::clamp<int32_t>(cvars::ps5_frame_gen_safe, 0, 2));
+    pc.deghost_on = deghost_bits;
+    pc.safe_on = safe_level;
     dfn.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, f.resolve);
     dfn.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
                                 f.pipeline_layout, 0, 1, &f.sets[slot], 0,
@@ -919,6 +1274,459 @@ VulkanPresenter::Xps360FgRecord(VkCommandBuffer cb,
       f.rb_written[slot] = true;
     }
   }
+  };
+  if (!f.copy_pending && !gen && !f.q_n) {
+    return Xps360FgSeq(src, false);
+  }
+  if (f.method == fgm::kMethodLossless || f.method == fgm::kMethodFsr3) {
+    // ---- XPS360 lsfg: Lossless Scaling / AMD FSR 3.
+    // XPS360 fgfix: fed only when the frame is new; shown through the queue.
+    auto show_next = [&]() {
+      if (gen) gov_frame = 0;  // the generated slot, as before
+      if (!f.q_n) return Xps360FgSeq(src, false);
+      const bool is_gen = f.q_gen[0];
+      const uint32_t q_slot = f.q_slot[0];
+      for (uint32_t i = 1; i < f.q_n; ++i) {
+        f.q_gen[i - 1] = f.q_gen[i];
+        f.q_slot[i - 1] = f.q_slot[i];
+      }
+      --f.q_n;
+      if (is_gen) return Xps360FgSeq(f.out, true);
+      return Xps360FgSeq(f.hist[q_slot] ? f.hist[q_slot] : src, false);
+    };
+    const bool fresh =
+        f.copy_pending && (entry_tag == 0 || entry_tag > f.fed_tag);
+    if (!fresh) return show_next();
+    f.copy_pending = false;
+    {
+      // A generated picture not shown yet would be overwritten: start over.
+      // Of the real frames waiting, only the last stays (the next feed
+      // writes the other copy).
+      bool any_gen = false;
+      for (uint32_t i = 0; i < f.q_n; ++i) any_gen |= f.q_gen[i];
+      if (any_gen) {
+        f.q_n = 0;
+      } else if (f.q_n > 1) {
+        f.q_slot[0] = f.q_slot[f.q_n - 1];
+        f.q_gen[0] = false;
+        f.q_n = 1;
+      }
+    }
+    const int32_t m = f.method;
+    if (f.method_failed[m]) return Xps360FgSeq(src, false);
+    const VkExtent2D ext = src->extent();
+    const bool big = uint64_t(ext.width) * ext.height > 2560u * 1440u;
+    if (m == fgm::kMethodLossless && big && !f.lsfg_flow_read) {
+      f.lsfg_flow_read = true;
+      if (FILE* lf = std::fopen("/data/xps360/cache/lsfg-flow.txt", "rb")) {
+        unsigned fw = 0, fh = 0;
+        float flow = 0.0f;
+        if (std::fscanf(lf, "%ux%u %f", &fw, &fh, &flow) == 3 &&
+            fw == ext.width && fh == ext.height && flow >= 0.5f &&
+            flow < 1.0f) {
+          f.lsfg_flow = flow >= 0.74f ? 0.75f : 0.5f;
+        }
+        std::fclose(lf);
+      }
+    }
+    float flow = m == fgm::kMethodLossless && big ? f.lsfg_flow : 1.0f;
+    if (m == fgm::kMethodLossless && cvars::ps5_frame_gen_lsfg_flow > 0.0) {
+      flow = float(std::clamp(cvars::ps5_frame_gen_lsfg_flow, 0.25, 1.0));
+    }
+    const bool want_q = m == fgm::kMethodLossless &&
+                        cvars::ps5_frame_gen_lsfg_quality && !f.lsfgq_failed;
+    if (!f.other || f.other->method() != m || f.other->width() != ext.width ||
+        f.other->height() != ext.height ||
+        (m == fgm::kMethodLossless && f.other->flow_scale() != flow) ||
+        (m == fgm::kMethodLossless && f.other->quality() != want_q)) {
+      const auto t0 = std::chrono::steady_clock::now();
+      Xps360FgRelease();  // waits for the GPU, frees the old generator
+      std::string error;
+      // XPS360 fgfix: MihawkGen's resolve pass (and its real-frame copies)
+      // for the cleanup, made first (Xps360FgSetup frees what was there).
+      const bool mihawk_failed = f.failed;
+      f.resolve_only = true;
+      f.failed = false;  // MihawkGen's own flag, put back below
+      const bool resolve_ok = Xps360FgSetup(ext.width, ext.height);
+      f.failed = mihawk_failed;
+      if (!resolve_ok) {
+        error = "the cleanup pass could not be made";
+      } else if (m == fgm::kMethodLossless && !fgm::LosslessDeviceOk(error)) {
+        // error says why (no DLL, the device lacks a feature, ...)
+      } else if (m == fgm::kMethodLossless) {
+        f.other = fgm::CreateLossless(vulkan_device_, ext.width, ext.height,
+                                      kGuestOutputFormat, flow, want_q, error);
+        if (f.other && want_q && !f.other->quality()) f.lsfgq_failed = true;
+      } else {
+        f.other = fgm::CreateFsr3(vulkan_device_, ext.width, ext.height,
+                                  kGuestOutputFormat, big, error);
+      }
+      if (!f.other) {
+        f.method_failed[m] = true;
+        f.state = Xps360Fg::kFailed;
+        XELOGE("XPS360 lsfg: {} frame generation could not start at {}x{}: "
+               "{} - off for this session",
+               fgm::MethodName(m), ext.width, ext.height, error);
+        return Xps360FgSeq(src, false);
+      }
+      f.w = ext.width;
+      f.h = ext.height;
+      f.fed_run = 0;
+      XELOGI("XPS360 lsfg: {} ready at {}x{} in {} ms (frames in format {}; "
+             "{}{})",
+             fgm::MethodName(m), ext.width, ext.height,
+             std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - t0)
+                 .count(),
+             int(kGuestOutputFormat), f.other->notes(),
+             m == fgm::kMethodLossless
+                 ? fmt::format("; the optical flow at {:.0f}% of the frame's "
+                               "size; the {} shader set",
+                               flow * 100.0f,
+                               f.other->quality() ? "quality" : "performance")
+                 : std::string());
+    }
+    fgm::Generator& g = *f.other;
+    const auto cpu_t0 = std::chrono::steady_clock::now();  // lsfgperf
+    const bool reset = f.fed_run == 0 || f.fed_serial + 1 != f.pending_serial;
+    if (reset) f.fed_run = 0;
+    // The new real frame into the generator's frame image (it keeps the one
+    // before; this one held the frame before that, fully overwritten).
+    const VkImage in = g.Begin(cb, reset);  // fgfix: the reset first
+    Xps360FgImageBarrier(dfn, cb, src->image(),
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_ACCESS_MEMORY_WRITE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_READ_BIT);
+    Xps360FgImageBarrier(dfn, cb, in, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy region = {};
+    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.layerCount = 1;
+    region.dstSubresource = region.srcSubresource;
+    region.extent = {ext.width, ext.height, 1};
+    dfn.vkCmdCopyImage(cb, src->image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       in, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+    {
+      // XPS360 fgfix: the real frame for the cleanup pass too (as MihawkGen
+      // keeps its pair: hist[newest] the newest).
+      const uint32_t to = f.newest ^ 1;
+      GuestOutputImage& dst = *f.hist[to];
+      Xps360FgImageBarrier(dfn, cb, dst.image(), VK_IMAGE_LAYOUT_UNDEFINED,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_ACCESS_TRANSFER_WRITE_BIT);
+      dfn.vkCmdCopyImage(cb, src->image(),
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image(),
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      Xps360FgImageBarrier(dfn, cb, dst.image(),
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_ACCESS_TRANSFER_WRITE_BIT,
+                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                               VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_ACCESS_SHADER_READ_BIT |
+                               VK_ACCESS_TRANSFER_READ_BIT);
+      f.newest = to;
+      f.hist_serial[to] = f.pending_serial;
+    }
+    Xps360FgImageBarrier(dfn, cb, src->image(),
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_ACCESS_SHADER_READ_BIT);
+    Xps360FgImageBarrier(dfn, cb, in, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_SHADER_READ_BIT);
+    const bool made = g.Record(cb, reset);
+    {
+      const double ms = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - cpu_t0)
+                            .count();
+      f.cpu_sum += ms;
+      f.cpu_max = std::max(f.cpu_max, ms);
+      ++f.cpu_n;
+    }
+    f.fed_serial = f.pending_serial;
+    f.fed_tag = entry_tag;
+    ++f.fed_run;
+    {
+      double mean = 0.0, max = 0.0;
+      uint32_t n = 0;
+      if (g.TakeGpuTime(mean, max, n) && n) {
+        f.gpu_sum += mean * n;
+        f.gpu_max = std::max(f.gpu_max, max);
+        f.gpu_n += n;
+      }
+    }
+    // Only the generated paint shows it (one real frame given while warming
+    // up may make one too: not shown).
+    // XPS360 fgfix: shown in whichever paint fed the new frame (the next
+    // paint shows that frame); not made (warming up, a reset): the frame.
+    if (!made) {
+      f.q_gen[f.q_n] = false;
+      f.q_slot[f.q_n] = f.newest;
+      ++f.q_n;
+      return show_next();
+    }
+    GuestOutputImage& out = *f.out;
+    // XPS360 fgfix: the generated frame into `gen`, then MihawkGen's resolve
+    // pass makes the picture in `out`: a scene cut = the new real frame,
+    // static pixels (HUD, menus) from the real frame, and - only here -
+    // broken tiles (a misplaced block, a torn edge) replaced locally by the
+    // real frame, feathered. No whole-frame fallback (safe 0): the rest
+    // stays generated, so motion stays at 60. ps5_frame_gen_cleanup = false:
+    // the generator's frame as it is.
+    const uint32_t slot = uint32_t(submission % Xps360Fg::kSlots);
+    const bool cleanup = cvars::ps5_frame_gen_cleanup &&
+                         f.hist_serial[f.newest] == f.pending_serial &&
+                         f.hist_serial[f.newest ^ 1] + 1 == f.pending_serial;
+    GuestOutputImage& gimg = *f.gen;
+    const VkImage gen_dst = cleanup ? gimg.image() : out.image();
+    Xps360FgImageBarrier(dfn, cb, gen_dst, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT);
+    dfn.vkCmdCopyImage(cb, g.OutputImage(), VK_IMAGE_LAYOUT_GENERAL, gen_dst,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    Xps360FgImageBarrier(dfn, cb, gen_dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT |
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_TRANSFER_READ_BIT |
+                             VK_ACCESS_SHADER_READ_BIT);
+    if (cleanup) {
+      Xps360FgImageBarrier(dfn, cb, out.image(), VK_IMAGE_LAYOUT_UNDEFINED,
+                           VK_IMAGE_LAYOUT_GENERAL,
+                           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                           VK_ACCESS_SHADER_WRITE_BIT);
+      Xps360FgReadVerdict(slot);
+      Xps360FgResolve(slot, 2u, 0u);  // broken tiles only, no 30 fallback
+    }
+    // XPS360 fgfix: the dump test tool for these methods too (the older
+    // real frame, the generated one, the newer real frame; armed by
+    // /data/xps360/fg.go as for MihawkGen).
+    bool dump =
+        cvars::ps5_frame_gen_dump > f.dumps_done && !f.dump_submission &&
+        (!f.dump_last_tick ||
+         xps360_vclock::Ticks() - f.dump_last_tick >
+             2 * xps360_vclock::TickFrequency() / 4);
+    if (dump && !f.dump_armed) {
+      dump = false;
+      const uint64_t t = xps360_vclock::Ticks();
+      if (t - f.dump_go_check > xps360_vclock::TickFrequency()) {
+        f.dump_go_check = t;
+        if (access("/data/xps360/fg.go", F_OK) == 0) {
+          f.dump_armed = true;
+          XELOGI("XPS360 fgen: dumps armed by /data/xps360/fg.go");
+        }
+      }
+    }
+    if (dump) {
+      const uint64_t size = uint64_t(f.w) * f.h * 4 * 3;
+      if (f.dump_size != size) {
+        if (f.dump_buffer) dfn.vkDestroyBuffer(device, f.dump_buffer, nullptr);
+        if (f.dump_memory) dfn.vkFreeMemory(device, f.dump_memory, nullptr);
+        f.dump_buffer = VK_NULL_HANDLE;
+        f.dump_memory = VK_NULL_HANDLE;
+        f.dump_map = nullptr;
+        f.dump_size = 0;
+        if (util::CreateDedicatedAllocationBuffer(
+                vulkan_device_, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                util::MemoryPurpose::kReadback, f.dump_buffer,
+                f.dump_memory) &&
+            dfn.vkMapMemory(device, f.dump_memory, 0, VK_WHOLE_SIZE, 0,
+                            &f.dump_map) == VK_SUCCESS) {
+          f.dump_size = size;
+        } else {
+          XELOGE("XPS360 fgen: no readback buffer for the dump");
+        }
+      }
+      if (f.dump_size == size) {
+        VkMemoryBarrier mb = {};
+        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT |
+                           VK_ACCESS_SHADER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        dfn.vkCmdPipelineBarrier(cb,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT |
+                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0,
+                                 nullptr, 0, nullptr);
+        VkBufferImageCopy bc = {};
+        bc.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        bc.imageSubresource.layerCount = 1;
+        bc.imageExtent = {f.w, f.h, 1};
+        const VkDeviceSize one = VkDeviceSize(f.w) * f.h * 4;
+        bc.bufferOffset = 0;
+        dfn.vkCmdCopyImageToBuffer(cb, g.OlderFrameImage(),
+                                   VK_IMAGE_LAYOUT_GENERAL, f.dump_buffer, 1,
+                                   &bc);
+        bc.bufferOffset = one;
+        dfn.vkCmdCopyImageToBuffer(cb, out.image(), VK_IMAGE_LAYOUT_GENERAL,
+                                   f.dump_buffer, 1, &bc);  // fgfix: shown
+        bc.bufferOffset = one * 2;
+        dfn.vkCmdCopyImageToBuffer(cb, in, VK_IMAGE_LAYOUT_GENERAL,
+                                   f.dump_buffer, 1, &bc);
+        VkBufferMemoryBarrier bb = {};
+        bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        bb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        bb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        bb.buffer = f.dump_buffer;
+        bb.size = VK_WHOLE_SIZE;
+        dfn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
+                                 &bb, 0, nullptr);
+        f.dump_submission = submission;
+        f.dump_last_tick = xps360_vclock::Ticks();
+        f.dump_w = f.w;
+        f.dump_h = f.h;
+      }
+    }
+    // The picture (GENERAL: the copy or the resolve pass wrote it) to the
+    // paint's shaders (fragment, or NIS's compute).
+    Xps360FgImageBarrier(dfn, cb, out.image(), VK_IMAGE_LAYOUT_GENERAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                             VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_SHADER_WRITE_BIT |
+                             VK_ACCESS_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_SHADER_READ_BIT);
+    ++f.generated;
+    xps360_fg_generated_total.fetch_add(1, std::memory_order_relaxed);
+    // The governor's flip pacing leaves the generated slot alone (fgfix: the
+    // slot, whatever it shows).
+    if (gen) gov_frame = 0;
+    if (!f.first_logged) {
+      f.first_logged = true;
+      XELOGI("XPS360 lsfg: first generated frame ({}, {}x{})",
+             fgm::MethodName(m), f.w, f.h);
+    }
+    f.q_gen[f.q_n] = true;
+    f.q_slot[f.q_n] = 0;
+    ++f.q_n;
+    f.q_gen[f.q_n] = false;
+    f.q_slot[f.q_n] = f.newest;
+    ++f.q_n;
+    return show_next();
+  }
+  const VkExtent2D ext = src->extent();
+  f.resolve_only = false;  // fgfix: MihawkGen's own setup
+  if (!Xps360FgSetup(ext.width, ext.height)) {
+    f.copy_pending = false;
+    return Xps360FgSeq(src, false);
+  }
+  const uint32_t slot = uint32_t(submission % Xps360Fg::kSlots);
+  if (f.copy_pending) {
+    const uint32_t to = f.newest ^ 1;
+    GuestOutputImage& dst = *f.hist[to];
+    Xps360FgImageBarrier(dfn, cb, src->image(),
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_ACCESS_MEMORY_WRITE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_READ_BIT);
+    Xps360FgImageBarrier(dfn, cb, dst.image(), VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy region = {};
+    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.layerCount = 1;
+    region.dstSubresource = region.srcSubresource;
+    region.extent = {ext.width, ext.height, 1};
+    dfn.vkCmdCopyImage(cb, src->image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       dst.image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                       &region);
+    Xps360FgImageBarrier(dfn, cb, src->image(),
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_ACCESS_SHADER_READ_BIT);
+    Xps360FgImageBarrier(dfn, cb, dst.image(),
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                             VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT);
+    f.newest = to;
+    f.hist_serial[to] = f.pending_serial;
+    f.copy_pending = false;
+  }
+  if (!gen || f.hist_serial[f.newest] != f.pending_serial ||
+      f.hist_serial[f.newest ^ 1] + 1 != f.pending_serial) {
+    return Xps360FgSeq(src, false);
+  }
+  // This slot's last timestamps (its submission has completed: the paint
+  // ring waits for it before its command buffer is reused).
+  if (f.queries && f.query_written[slot]) {
+    uint64_t ts[2] = {};
+    if (f.get_query_results(device, f.queries, slot * 2, 2, sizeof(ts), ts,
+                            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) ==
+            VK_SUCCESS &&
+        ts[1] > ts[0]) {
+      const double ms = double(ts[1] - ts[0]) * f.ns_per_tick / 1e6;
+      if (ms < 100.0) {
+        f.gpu_sum += ms;
+        f.gpu_max = std::max(f.gpu_max, ms);
+        ++f.gpu_n;
+      }
+    }
+    f.query_written[slot] = false;
+  }
+  Xps360FgReadVerdict(slot);  // fgfix: shared with FSR 3 / Lossless
+  GuestOutputImage& out = *f.out;
+  GuestOutputImage& gimg = *f.gen;
+  Xps360FgImageBarrier(dfn, cb, gimg.image(), VK_IMAGE_LAYOUT_UNDEFINED,
+                       VK_IMAGE_LAYOUT_GENERAL,
+                       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                       VK_ACCESS_SHADER_WRITE_BIT);
+  Xps360FgImageBarrier(dfn, cb, out.image(), VK_IMAGE_LAYOUT_UNDEFINED,
+                       VK_IMAGE_LAYOUT_GENERAL,
+                       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                       VK_ACCESS_SHADER_WRITE_BIT);
+  if (f.queries) {
+    dfn.vkCmdResetQueryPool(cb, f.queries, slot * 2, 2);
+    xps360_fgvk_CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                  f.queries, slot * 2);
+  }
+  fg_frame_pair pair = {};
+  pair.prev_color = f.hist[f.newest ^ 1]->view();
+  pair.next_color = f.hist[f.newest]->view();
+  pair.t = 0.5f;
+  fg_record_generate(f.ctx, cb, slot, FG_METHOD_NEURAL, &pair, gimg.view());
+  // XPS360 fgen fix 2 (fgfix: a lambda, shared with FSR 3 / Lossless): the
+  // resolve pass.
+  Xps360FgResolve(slot, cvars::ps5_frame_gen_deghost ? 1u : 0u,
+                  uint32_t(std::clamp<int32_t>(cvars::ps5_frame_gen_safe, 0, 2)));
   if (f.queries) {
     xps360_fgvk_CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                                   f.queries, slot * 2 + 1);
@@ -1041,7 +1849,7 @@ VulkanPresenter::Xps360FgRecord(VkCommandBuffer cb,
     XELOGI("XPS360 fgen: first generated frame ({}x{}, slot {})", f.w, f.h,
            slot);
   }
-  return f.out;
+  return Xps360FgSeq(f.out, true);
 }
 
 }  // namespace vulkan

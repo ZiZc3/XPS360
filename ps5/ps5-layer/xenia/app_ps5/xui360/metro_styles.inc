@@ -182,6 +182,14 @@ Canvas::Xform MetroHome::KeyboardXform() const {
 
 void MetroHome::DrawKeyboard(Canvas& cv, float e) {
   if (e <= 0.003f) return;
+  // XPS360 lang: the keyboard keeps its own layout in a right-to-left
+  // language (its keys are Latin; the pad's Left / Right are not swapped).
+  struct MirrorBack {
+    Canvas& c;
+    bool was;
+    ~MirrorBack() { c.SetMirror(was); }
+  } mirror_back{cv, cv.mirror()};
+  cv.SetMirror(false);
   const float dy = 40.0f * (1.0f - e);
   cv.SetOpacity(e);
   // XPS360 dx: 40 px higher (was 364): clear space above the button hints
@@ -197,14 +205,13 @@ void MetroHome::DrawKeyboard(Canvas& cv, float e) {
           text_mode ? kb_title_ : std::string("Search games"));
   if (text_mode) {
     cv.Text(Font::kSemilight, 17, px + pw - 24, py + 28, Color::Hex(0xBEBEBE),
-            std::to_string(kb_text_.size()) + " / " + std::to_string(kb_max_) +
-                (kb_caps_ ? "   ·   CAPITALS" : ""),
+            kb_caps_ ? TF("{} / {}   ·   CAPITALS", kb_text_.size(), kb_max_)
+                     : TF("{} / {}", kb_text_.size(), kb_max_),
             1.0f);
   } else {
-    const std::string n = search_.empty()
-                              ? std::to_string(games_.size()) + " games"
-                              : order_.size() == 1 ? std::string("1 game")
-                                                   : std::to_string(order_.size()) + " games";
+    const std::string n = search_.empty()     ? TF("{} games", games_.size())
+                          : order_.size() == 1 ? std::string("1 game")
+                                               : TF("{} games", order_.size());
     cv.Text(Font::kSemilight, 17, px + pw - 24, py + 28,
             order_.empty() ? Color::Hex(0xFF9C8A) : Color::Hex(0xBEBEBE), n, 1.0f);
   }
@@ -367,7 +374,7 @@ std::string MetroHome::TileLabel(int pivot, int tile) const {
   switch (tile) {
     case kHero:
       if (game < 0) return "No games";
-      return (game == play_index_ ? "Continue " : "Play ") + Title(game);
+      return game == play_index_ ? TF("Continue {}", Title(game)) : TF("Play {}", Title(game));
     case kWideA:
     case kWideB:
       return Title(game);
@@ -578,8 +585,7 @@ void MetroHome::DrawNxeRow(Canvas& cv, int pivot, float opacity) {
     DrawNxeCard(cv, pivot, p.tile, x, y, w, h, p.a);
   }
   cv.SetOpacity(opacity);
-  const std::string count = std::to_string(RowIndex(pivot) + 1) + " of " +
-                            std::to_string(tiles.size());
+  const std::string count = TF("{} of {}", RowIndex(pivot) + 1, tiles.size());
   cv.Text(Font::kSemilight, 19, 96, 592, Color::Hex(0x4A565B), count);
   cv.SetOpacity(1.0f);
 }
@@ -725,7 +731,7 @@ void MetroHome::DrawBladeContent(Canvas& cv, int i, float x, float y, float w, f
     cv.Stroke(px, py, ps, ps, 0, 1.0f, Color::Hex(0x000000, 0.45f));
     cv.Text(Font::kSemilight, 26, px + ps + 16, py + 30, white, tag, 0, cw - ps - 50);
     cv.Text(Font::kSemilight, 19, px + ps + 16, py + 58, Color::Hex(0xFFFFFF, 0.9f),
-            fmt::format("Gamerscore  {}", gamerscore_));
+            TF("Gamerscore  {}", gamerscore_));
   } else if (i == kGames) {
     const char* view = lib_mode_ == 1 ? "My Pins" : lib_mode_ == 2 ? "Recent"
                        : lib_mode_ == 3 ? "Search" : "Game Library";
@@ -733,8 +739,8 @@ void MetroHome::DrawBladeContent(Canvas& cv, int i, float x, float y, float w, f
     cv.Icon(icons::kXboxController, px + ps / 2, py + ps / 2, 56, white);
     cv.Text(Font::kSemilight, 26, px + ps + 16, py + 30, white,
             order_.empty() ? std::string("No games")
-                           : fmt::format("{} of {}", std::clamp(focus_[kGames], 0, int(order_.size()) - 1) + 1,
-                                         order_.size()),
+                           : TF("{} of {}", std::clamp(focus_[kGames], 0, int(order_.size()) - 1) + 1,
+                                order_.size()),
             0, cw - ps - 50);
     cv.Text(Font::kSemilight, 19, px + ps + 16, py + 58, Color::Hex(0xFFFFFF, 0.9f),
             lib_mode_ == 3 ? "\"" + search_ + "\""
@@ -875,11 +881,11 @@ void MetroHome::DrawBladeContent(Canvas& cv, int i, float x, float y, float w, f
     if (play.last) {
       const int64_t days = std::max<int64_t>(0, int64_t(std::time(nullptr)) - play.last) / 86400;
       const int64_t m = play.seconds / 60;
-      when = (days == 0 ? std::string("Played today") : days == 1 ? std::string("Played yesterday")
-                                                                   : "Played " + std::to_string(days) + " days ago") +
-             "  ·  " +
-             (m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min"
-                      : std::to_string(m) + " min");
+      when = TF("{}  ·  {}",
+                days == 0   ? i18n::T(std::string("Played today"))
+                : days == 1 ? i18n::T(std::string("Played yesterday"))
+                            : TF("Played {} days ago", days),
+                m >= 60 ? TF("{} h {} min", m / 60, m % 60) : TF("{} min", m));
     }
     cv.Text(Font::kSemilight, 19, dx, ty, Color::Hex(0xFFFFFF, 0.9f), when, 0, dw);
     const art::Meta meta = art::GetMeta(games_[dgame].title_id);
@@ -917,7 +923,7 @@ void MetroHome::DrawBladeContent(Canvas& cv, int i, float x, float y, float w, f
     cv.Ring(dcx, dcy, ph / 2 - 5, 1.5f, Color::Hex(0xFFFFFF, 0.7f));
     cv.Disc(dcx, dcy, 8, Color::Hex(0xFFFFFF, 0.92f));
     cv.Disc(dcx, dcy, 3, Color::Hex(kBlades[i].mid));
-    const std::string pl = pill_game >= 0 ? "Play  " + Title(pill_game) : std::string("No games");
+    const std::string pl = pill_game >= 0 ? TF("Play  {}", Title(pill_game)) : std::string("No games");
     cv.Text(Font::kSemilight, 24, bx + ph + 13, pyy + ph / 2 + 9.5f, shadow, pl, 0, pw - ph - 40, 2.5f);
     cv.Text(Font::kSemilight, 24, bx + ph + 12, pyy + ph / 2 + 8, white, pl, 0, pw - ph - 40);
   }

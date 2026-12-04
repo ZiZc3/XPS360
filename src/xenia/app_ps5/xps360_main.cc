@@ -1691,7 +1691,9 @@ int main(int argc, char** argv) {
   const double xps360_main_ms = xps360::timeline::NowMs();  // XPS360 5y
   sceSystemServiceHideSplashScreen();
   for (const char* d : {"/data/xps360", "/data/xps360/content",
-                        "/data/xps360/cache", "/data/xps360/games"}) {
+                        "/data/xps360/cache", "/data/xps360/games",
+                        // Where the user puts their own Lossless.dll.
+                        "/data/xps360/lossless"}) {
     mkdir(d, 0777);
   }
 

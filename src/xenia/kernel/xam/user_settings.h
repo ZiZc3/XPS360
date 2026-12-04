@@ -547,8 +547,13 @@ class UserSetting : public UserData {
   }
 };
 
-const static std::array<UserSetting, 3> default_setting_values = {
+// XPS360: Auto Aim on by default, as players expect on a console: CoD (World
+// at War, MW2, ...) reads it for its aim assist and an unset value means off.
+// A profile that saved its own value keeps it.
+const static std::array<UserSetting, 4> default_setting_values = {
     UserSetting(UserSettingId::XPROFILE_OPTION_CONTROLLER_VIBRATION, 3),
+    UserSetting(UserSettingId::XPROFILE_GAMER_ACTION_AUTO_AIM,
+                static_cast<int32_t>(AUTO_AIM_ON)),
     UserSetting(
         UserSettingId::XPROFILE_GAMER_TIER,
         X_XAMACCOUNTINFO::AccountSubscriptionTier::kSubscriptionTierGold),

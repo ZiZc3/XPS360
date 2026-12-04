@@ -13,6 +13,12 @@
 //          where too much of it failed (fast camera turns) - the previous real
 //          frame again (an even 30 for that moment, no smears); once it falls
 //          back it stays back for a few frames (no flicker between the two);
+//          XPS360 fgfix: deghost_on is bits - 1 = the cross-fade test above
+//          (MihawkGen), 2 = broken tiles (FSR 3 / Lossless Scaling): the share
+//          of a tile's moving pixels that lie well outside both real frames
+//          (a misplaced 8x8 block, a torn edge); a tile mostly broken is
+//          replaced, feathered, by the real frame - local, never the whole
+//          picture;
 //  mode 1: the picture: over a scene cut the next real frame; a fallback
 //          frame the previous real frame; static pixels (3x3 unchanged: HUD,
 //          menus) from the real frame; ghosting tiles (feathered between tile
@@ -52,6 +58,7 @@ layout(push_constant) uniform P {
   uint deghost_on;
   uint safe_on;  // fgpol: the confidence fallback (0 off, 1, 2 strict)
 } p;
+float maxc(vec3 v) { return max(v.r, max(v.g, v.b)); }
 float ghost_at(ivec2 q) {
   vec3 a = texelFetch(prev_frame, q, 0).rgb;
   vec3 b = texelFetch(next_frame, q, 0).rgb;
@@ -62,11 +69,22 @@ float ghost_at(ivec2 q) {
   float be = max(e.r, max(e.g, e.b));
   return smoothstep(0.06, 0.14, dpn) * (1.0 - smoothstep(0.25, 0.45, be / max(dpn, 1e-4)));
 }
+// XPS360 fgfix: 1 where the generated pixel is well outside both real frames
+// while they differ there (moving): not a blend, not either frame.
+float broken_at(ivec2 q) {
+  vec3 a = texelFetch(prev_frame, q, 0).rgb;
+  vec3 b = texelFetch(next_frame, q, 0).rgb;
+  vec3 g = texelFetch(generated, q, 0).rgb;
+  vec3 lo = min(a, b) - 20.0 / 255.0;
+  vec3 hi = max(a, b) + 20.0 / 255.0;
+  vec3 out_by = max(lo - g, vec3(0.0)) + max(g - hi, vec3(0.0));
+  float moving = step(10.0 / 255.0, maxc(abs(a - b)));
+  return moving * step(12.0 / 255.0, maxc(out_by));
+}
 float tile_weight(ivec2 t) {
   t = clamp(t, ivec2(0), p.tiles - 1);
   return smoothstep(0.04, 0.12, count.tile[t.y * p.tiles.x + t.x]);
 }
-float maxc(vec3 v) { return max(v.r, max(v.g, v.b)); }
 // What mode 1 shows of MihawkGen's frame at xy (n: the next real frame there).
 vec3 resolved(ivec2 xy, vec3 n) {
   vec3 o = texelFetch(generated, xy, 0).rgb;
@@ -131,17 +149,26 @@ void main() {
   if (p.mode == 2u) {
     if (xy.x >= p.tiles.x || xy.y >= p.tiles.y) return;
     float s = 0.0;
+    float sb = 0.0;
     float n = 0.0;
+    bool ghost_on = (p.deghost_on & 1u) != 0u;
+    bool broken_on = (p.deghost_on & 2u) != 0u;
     for (int y = 0; y < 16; ++y) {
       for (int x = 0; x < 16; ++x) {
         ivec2 q = xy * 16 + ivec2(x, y);
         if (q.x < p.size.x && q.y < p.size.y) {
-          s += ghost_at(q);
+          if (ghost_on) s += ghost_at(q);
+          if (broken_on) sb += broken_at(q);
           n += 1.0;
         }
       }
     }
-    count.tile[xy.y * p.tiles.x + xy.x] = n > 0.0 ? s / n : 0.0;
+    float v = n > 0.0 ? s / n : 0.0;
+    // A broken share of 10 % -> the weight's start (0.04), 25 % -> full (0.12).
+    if (broken_on && n > 0.0) {
+      v = max(v, 0.04 + (sb / n - 0.10) * (0.08 / 0.15));
+    }
+    count.tile[xy.y * p.tiles.x + xy.x] = v;
     return;
   }
   if (xy.x >= p.size.x || xy.y >= p.size.y) return;

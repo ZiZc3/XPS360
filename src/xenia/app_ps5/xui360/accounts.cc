@@ -7,6 +7,7 @@
  */
 
 #include "xenia/app_ps5/xui360/accounts.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -33,6 +34,8 @@ DECLARE_string(logged_profile_slot_2_xuid);
 DECLARE_string(logged_profile_slot_3_xuid);
 
 namespace xps360::xui::accounts {
+
+using i18n::TF;  // XPS360 lang
 
 namespace {
 
@@ -102,14 +105,14 @@ bool WriteAccount(uint64_t xuid, const X_XAMACCOUNTINFO& info, std::string* why)
   ProfileManager::EncryptAccountFile(&info, reinterpret_cast<uint8_t*>(&buf[0]), false);
   const std::string dir = ProfileDir(xuid);
   if (!MkDirs(dir)) {
-    *why = "cannot make " + dir;
+    *why = TF("cannot make {}", dir);
     return false;
   }
   // Written beside, then renamed over: a cut write never breaks the profile.
   const std::string path = dir + "/Account", tmp = path + ".new";
   FILE* f = std::fopen(tmp.c_str(), "wb");
   if (!f) {
-    *why = std::string("cannot write the profile (") + std::strerror(errno) + ")";
+    *why = TF("cannot write the profile ({})", std::strerror(errno));
     return false;
   }
   const bool ok = std::fwrite(buf.data(), 1, buf.size(), f) == buf.size();
@@ -266,7 +269,7 @@ bool Remove(uint64_t xuid, std::string* why) {
   const std::string to = fmt::format("{}/{}-{}", kDeleted, XuidText(xuid),
                                      static_cast<long long>(std::time(nullptr)));
   if (std::rename(from.c_str(), to.c_str()) != 0) {
-    *why = std::string("cannot move the profile (") + std::strerror(errno) + ")";
+    *why = TF("cannot move the profile ({})", std::strerror(errno));
     return false;
   }
   XELOGI("XPS360 ui9: profile {} moved to {} (saves kept there)", XuidText(xuid), to);

@@ -21,7 +21,10 @@ add_library(xps360-app STATIC xps360_main.cc dualsense_input_ps5.cc profiler_ps5
             xui360/trainer.cc  # trainer: Aurora trainers (cheats)
             xui360/content.cc xui360/accounts.cc  # ui9: DLC + TU, profiles  # ui6: list pages' data (settings, pins, patches, caches)
             xui360/saves.cc  # sm: save manager
-            xui360/updater.cc)  # upd: in-app updater
+            xui360/updater.cc  # upd: in-app updater
+            # lang: app languages (tables, run-time glyphs, Arabic / bidi / Thai)
+            xui360/i18n.cc xui360/glyph_cache.cc xui360/text_layout.cc
+            xui360/text_shape.cc)
 target_link_libraries(xps360-app PRIVATE
   xenia-core xenia-cpu xenia-cpu-backend-x64 xenia-kernel xenia-vfs xenia-apu xenia-apu-nop
   xenia-gpu xenia-gpu-null xenia-gpu-vulkan xenia-hid xenia-hid-nop xenia-ui xenia-ui-vulkan imgui xenia-base

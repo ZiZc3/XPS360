@@ -18,18 +18,22 @@ int Ps5SystemLanguage() {
 }
 
 // "Auto (Français)": the language Auto gives on this PS5.
+// XPS360 lang: U+2062 (drawn as nothing) in front of a language's own name:
+// never translated ("English" stays English in every app language).
+constexpr char kOwnName[] = "\xE2\x81\xA2";
+
 std::string LangAutoName() {
   const int ps5 = Ps5SystemLanguage();
   const auto* l = xe::xps360_lang::FindLanguage(
       ps5 >= 0 ? xe::xps360_lang::FromPs5Language(ps5) : 1);
-  return std::string("Auto (") + (l ? l->own : "English") + ")";
+  return TF("Auto ({})", l ? l->own : "English");
 }
 
 std::string LangName(int v) {
   if (v < 0) return "As set (user_language)";
   if (v == 0) return LangAutoName();
   const auto* l = xe::xps360_lang::FindLanguage(v);
-  return l ? l->own : "English";
+  return std::string(kOwnName) + (l ? l->own : "English");
 }
 
 const char* const kRegionChoices[] = {"Auto (the game's own)", "NTSC-U/C", "PAL",
@@ -56,6 +60,31 @@ std::string CountryName(int v) {
 void MetroHome::LangRows(std::vector<Row>& rows, const std::string& file) {
   namespace xl = xe::xps360_lang;
   const bool game = !file.empty();
+  // XPS360 lang: the app's own language (Settings > System only).
+  if (!game) {
+    Row r;
+    r.kind = Row::kChoice;
+    r.label = "App language";
+    r.choices.push_back(TF("Auto ({})", i18n::Info(i18n::SystemLang()).own));
+    r.choice_help.push_back("Your PS5's language");
+    for (int l = 0; l < i18n::kLangCount; ++l) {
+      r.choices.push_back(std::string(kOwnName) + i18n::Info(l).own);
+      r.choice_help.push_back(i18n::Info(l).english);
+    }
+    r.choice = std::clamp(int(cvars::ps5_ui_language), 0, int(i18n::kLangCount));
+    r.help = "The language of XPS360's own screens: the dashboard, the Guide and the "
+             "launcher. Auto follows your PS5. Games keep their own language (Game "
+             "language below).";
+    // The language changes once the picker rests (ApplyPendingUiLanguage):
+    // stepping through the list only shows the names.
+    r.act = [this](Row& row) {
+      pending_ui_lang_ = std::clamp(row.choice, 0, int(i18n::kLangCount));
+      pending_ui_lang_t_ = now_;
+      XELOGI("XPS360 lang: App language picker -> {} (applies after 1 s still)",
+             pending_ui_lang_);
+    };
+    rows.push_back(std::move(r));
+  }
   // Game language.
   {
     Row r;
@@ -71,7 +100,7 @@ void MetroHome::LangRows(std::vector<Row>& rows, const std::string& file) {
     r.choice_help.push_back("Your PS5's language, English when the 360 has no such language");
     values.push_back(0);
     for (const auto& l : xl::kLanguages) {
-      r.choices.push_back(l.own);
+      r.choices.push_back(std::string(kOwnName) + l.own);  // XPS360 lang
       r.choice_help.push_back(l.english);
       values.push_back(l.id);
     }
@@ -125,10 +154,14 @@ void MetroHome::LangRows(std::vector<Row>& rows, const std::string& file) {
     for (size_t i = 0; i < values.size(); ++i) {
       if (values[i] == now) r.choice = int(i);
     }
-    r.help = "The console's region, as a 360 bought there: a game made only for "
-             "one region (region-locked) needs that region. Also the video "
-             "standard games see (PAL at 60 Hz). Used the next time " +
-             std::string(game ? "the game starts." : "a game starts.");
+    r.help = game ? "The console's region, as a 360 bought there: a game made only for "
+                    "one region (region-locked) needs that region. Also the video "
+                    "standard games see (PAL at 60 Hz). Used the next time the game "
+                    "starts."
+                  : "The console's region, as a 360 bought there: a game made only for "
+                    "one region (region-locked) needs that region. Also the video "
+                    "standard games see (PAL at 60 Hz). Used the next time a game "
+                    "starts.";
     r.act = [file, values](Row& row) {
       const int v = values[std::clamp(row.choice, 0, int(values.size()) - 1)];
       if (file.empty()) cvars::ps5_region = v;
@@ -215,8 +248,7 @@ bool MetroHome::LangBuildPage(uint32_t id, PageKind kind, int /*game*/) {
   };
   if (game) {
     add("Default", "",
-        "Default " + FollowsHelp("Settings > System", CountryName(cvars::ps5_country)) +
-            ".",
+        TF("Default {}.", FollowsHelp("Settings > System", CountryName(cvars::ps5_country))),
         -1);
   }
   add("By region", "", "The region's country of the game's language (France for "
@@ -224,13 +256,14 @@ bool MetroHome::LangBuildPage(uint32_t id, PageKind kind, int /*game*/) {
       "United States on NTSC-U/C, Japan on NTSC-J).", 0);
   std::vector<const xl::Country*> sorted;
   for (const auto& c : xl::kCountries) sorted.push_back(&c);
+  // XPS360 lang: in the order of the names as shown.
   std::sort(sorted.begin(), sorted.end(), [](const xl::Country* a, const xl::Country* b) {
-    return std::strcmp(a->name, b->name) < 0;
+    return std::strcmp(i18n::T(a->name), i18n::T(b->name)) < 0;
   });
   for (const xl::Country* c : sorted) {
     add(c->name, c->code,
-        std::string("Game region: ") + xl::GameRegionName(c->id) +
-            ". With the region on Auto, games see this region.",
+        TF("Game region: {}. With the region on Auto, games see this region.",
+           xl::GameRegionName(c->id)),
         c->id);
   }
   std::lock_guard<std::mutex> lock(page_mutex_);

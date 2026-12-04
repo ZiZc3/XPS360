@@ -24,7 +24,7 @@ void MetroHome::UpdateRows(std::vector<Row>& rows) {
   r.label = "Check for updates";
   switch (s.stage) {
     case up::Stage::kNoUrl:
-      r.value = me + " \xC2\xB7 Not set up";
+      r.value = TF("{} \xC2\xB7 Not set up", me);
       r.help = "No update address is set (ps5_update_url in settings.toml), so "
                "XPS360 never looks for updates.";
       break;
@@ -33,24 +33,25 @@ void MetroHome::UpdateRows(std::vector<Row>& rows) {
       r.help = "Asking the update server for the newest build.";
       break;
     case up::Stage::kUpToDate:
-      r.value = me + " \xC2\xB7 Up to date";
+      r.value = TF("{} \xC2\xB7 Up to date", me);
       r.help = "This is the newest build. Cross looks again.";
       break;
     case up::Stage::kAvailable:
     case up::Stage::kCancelled:
     case up::Stage::kFailed:
-      r.value = updater::ReleaseLabel(s.release.version) + " available";
-      r.help = "You have " + me + ". Cross shows what is new and installs it (" +
-               UpdMb(s.release.total) + "); XPS360 then restarts.";
-      if (s.stage == up::Stage::kFailed) r.help += " The last try failed: " + s.why;
+      r.value = TF("{} available", updater::ReleaseLabel(s.release.version));
+      r.help = TF("You have {}. Cross shows what is new and installs it ({}); XPS360 then "
+                  "restarts.",
+                  me, UpdMb(s.release.total));
+      if (s.stage == up::Stage::kFailed) r.help = TF("{} The last try failed: {}", r.help, s.why);
       break;
     case up::Stage::kOffline:
-      r.value = me + " \xC2\xB7 Can't check now";
-      r.help = "The update server did not answer (" + s.why + "). Cross tries again.";
+      r.value = TF("{} \xC2\xB7 Can't check now", me);
+      r.help = TF("The update server did not answer ({}). Cross tries again.", s.why);
       break;
     case up::Stage::kBadManifest:
-      r.value = me + " \xC2\xB7 Can't check now";
-      r.help = "The update information could not be used (" + s.why + ").";
+      r.value = TF("{} \xC2\xB7 Can't check now", me);
+      r.help = TF("The update information could not be used ({}).", s.why);
       break;
     case up::Stage::kDownloading:
     case up::Stage::kVerifying:
@@ -102,7 +103,7 @@ void MetroHome::UpdateRows(std::vector<Row>& rows) {
     a.kind = Row::kToggle;
     a.label = "Look for updates at start";
     a.on = cvars::ps5_update_auto_check;
-    a.help = "Once a day when the dashboard starts: a small notice when a newer "
+    a.help = "Every time the dashboard starts: a small notice when a newer "
              "build is out. It never installs by itself.";
     a.act = [](Row& row) {
       cvars::ps5_update_auto_check = row.on;
@@ -115,12 +116,12 @@ void MetroHome::UpdateRows(std::vector<Row>& rows) {
   if (!prev.empty()) {
     Row b;
     b.kind = Row::kAction;
-    b.label = "Go back to " + prev;
+    b.label = TF("Go back to {}", prev);
     b.help = "The build before the last update was kept. This puts it back and "
              "restarts XPS360.";
     b.act = [this, prev](Row&) {
       Popup p;
-      p.title = "Go back to " + prev + "?";
+      p.title = TF("Go back to {}?", prev);
       p.text = "XPS360 puts the build before the last update back and restarts. "
                "Your games, saves and settings stay.";
       p.items.push_back({"Go back", true, [this] {
@@ -148,12 +149,12 @@ void MetroHome::UpdateDialog() {
   Popup p;
   p.title = kUpdPopup;
   p.width = 640;
-  p.text = updater::ReleaseLabel(s.release.version) +
-           (s.release.date.empty() ? std::string() : " (" + s.release.date + ")") +
-           " is available. You have " + updater::BuildLabel() + ". Download: " +
-           UpdMb(s.release.total) + ".";
+  p.text = TF("{}{} is available. You have {}. Download: {}.",
+              updater::ReleaseLabel(s.release.version),
+              s.release.date.empty() ? std::string() : " (" + s.release.date + ")",
+              updater::BuildLabel(), UpdMb(s.release.total));
   if (s.stage == updater::Stage::kFailed && !s.why.empty()) {
-    p.text += " Last try: " + s.why;
+    p.text = TF("{} Last try: {}", p.text, s.why);
   }
   p.notes = s.release.notes;
   if (p.notes.size() > 10) {
@@ -200,7 +201,7 @@ void MetroHome::UpdateTick() {
         UpdateDialog();
       } else {
         upd_toast_t0_ = now_;
-        upd_toast_text_ = updater::ReleaseLabel(s.release.version) + " \xC2\xB7 Settings > System";
+        upd_toast_text_ = TF("{} \xC2\xB7 Settings > System", updater::ReleaseLabel(s.release.version));
         Feedback(sound::Cue::kSelect);
       }
     } else if (from_check && upd_user_check_ && !s.quiet &&
@@ -231,7 +232,7 @@ void MetroHome::UpdateTick() {
         p.progress = 1;
         ShowPopup(std::move(p));
       }
-      popup_->text = "Restarting into " + s.restart_to + "\xE2\x80\xA6";
+      popup_->text = TF("Restarting into {}\xE2\x80\xA6", s.restart_to);
       popup_->progress = 1;
     }
   }
@@ -241,8 +242,8 @@ void MetroHome::UpdateTick() {
     xe::FlushLog();
     launcher::LoadExecSelf();
     XELOGE("XPS360 upd: restart refused - open XPS360 again for the new build");
-    ShowMessage(kUpdPopup, "Installed. Close XPS360 and open it again to use " +
-                               s.restart_to + ".");
+    ShowMessage(kUpdPopup, TF("Installed. Close XPS360 and open it again to use {}.",
+                              s.restart_to));
     return;
   }
   if (!upd_watch_ || !popup_ || popup_->title != kUpdPopup || popup_->closing) return;

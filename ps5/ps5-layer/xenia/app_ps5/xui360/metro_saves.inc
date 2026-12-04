@@ -83,7 +83,7 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
     auto name_of = [&](uint32_t tid, const std::string& fallback) {
       auto it = lib->find(tid);
       if (it != lib->end() && !it->second.second.empty()) return it->second.second;
-      return fallback.empty() ? "Game " + SmHex8(tid) : fallback;
+      return fallback.empty() ? TF("Game {}", SmHex8(tid)) : fallback;
     };
     // A row's picture (PNG / JPEG bytes), handed to the frame thread.
     auto picture = [&](Row& r, const std::string& data) {
@@ -105,7 +105,7 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
       }
       stbi_image_free(px);
     };
-    auto n_saves = [](size_t n) { return std::to_string(n) + (n == 1 ? " save" : " saves"); };
+    auto n_saves = [](size_t n) { return n == 1 ? TF("1 save") : TF("{} saves", n); };
 
     if (k == kSavesPage) {
       // ------------------------------------------------ every game
@@ -129,7 +129,8 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         r.icon = icons::kFolder;
         const std::string name = name_of(g.title_id, g.name);
         r.label = name;
-        r.sub = n_saves(g.saves.size()) + "   \xC2\xB7   last saved " + saves::DateText(g.newest);
+        r.sub = TF("{}   \xC2\xB7   last saved {}", n_saves(g.saves.size()),
+                   saves::DateText(g.newest));
         if (xuids.size() > 1) {
           std::string who;
           for (uint64_t x : g.xuids) who += (who.empty() ? "" : ", ") + tag_of(x);
@@ -137,10 +138,9 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         }
         r.value = saves::SizeText(g.bytes);
         r.bar = float(double(g.bytes) / double(most));
-        r.help = name + " (" + SmHex8(g.title_id) + "): " + n_saves(g.saves.size()) + ", " +
-                 saves::SizeText(g.bytes) +
-                 ". Cross: its saves - copy them to a USB drive, back them up, restore "
-                 "a backup or delete them.";
+        r.help = TF("{} ({}): {}, {}. Cross: its saves - copy them to a USB drive, back them "
+                    "up, restore a backup or delete them.",
+                    name, SmHex8(g.title_id), n_saves(g.saves.size()), saves::SizeText(g.bytes));
         std::string pic = saves::GameIcon(g.title_id);
         if (pic.empty() && !g.saves.empty()) pic = saves::Thumbnail(g.saves.front());
         picture(r, pic);
@@ -172,9 +172,10 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         rows.push_back(std::move(r));
       }
       subtitle = list.empty() ? std::string("Game saves on this console")
-                              : fmt::format("{} {}, {} on this console", count,
-                                            count == 1 ? "save" : "saves",
-                                            saves::SizeText(total));
+                              : count == 1
+                                    ? TF("1 save, {} on this console", saves::SizeText(total))
+                                    : TF("{} saves, {} on this console", count,
+                                         saves::SizeText(total));
     } else if (k == kSaveGamePage) {
       // ------------------------------------------------ one game
       const uint32_t tid = uint32_t(std::strtoul(arg.c_str(), nullptr, 16));
@@ -189,12 +190,13 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
       if (list.empty()) {
         header("Saves");
         info("No saves for this game", "",
-             "This game has not saved on this console yet (profiles' saves are in "
-             "/data/xps360/content/<profile>/" + SmHex8(tid) + "/00000001).");
+             TF("This game has not saved on this console yet (profiles' saves are in "
+                "/data/xps360/content/<profile>/{}/00000001).",
+                SmHex8(tid)));
       }
       for (const auto& s : list.empty() ? std::vector<saves::Save>() : list.front().saves) {
         if (s.xuid != last_x) {
-          header(several ? tag_of(s.xuid) + "'s saves" : std::string("Saves"));
+          header(several ? TF("{}'s saves", tag_of(s.xuid)) : std::string("Saves"));
           last_x = s.xuid;
         }
         ++n;
@@ -208,11 +210,11 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         r.value = saves::SizeText(s.bytes);
         size_t nb = 0;
         for (const auto& b : backups) nb += b.xuid == s.xuid && b.name == s.name;
-        r.help = "Profile " + tag_of(s.xuid) + ". File: " + s.name + ", " +
-                 saves::SizeText(s.bytes) + ", saved " + saves::DateText(s.mtime) + ". " +
-                 (nb ? std::to_string(nb) + (nb == 1 ? " backup. " : " backups. ")
-                     : std::string("No backup yet. ")) +
-                 "Cross: copy it to a USB drive, back it up, restore a backup or delete it.";
+        r.help = TF("Profile {}. File: {}, {}, saved {}. {} Cross: copy it to a USB drive, "
+                    "back it up, restore a backup or delete it.",
+                    tag_of(s.xuid), s.name, saves::SizeText(s.bytes), saves::DateText(s.mtime),
+                    nb == 1 ? TF("1 backup.") : nb ? TF("{} backups.", nb)
+                                                   : TF("No backup yet."));
         picture(r, saves::Thumbnail(s));
         const saves::Save copy = s;
         const std::string tag = tag_of(s.xuid);
@@ -252,14 +254,15 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         r.help = drives.empty()
                      ? "Plug in a USB drive (exFAT / FAT32) to copy saves to it, then "
                        "open this page again."
-                     : "Copy to USB drive writes a save to " + drives.front().path +
-                           "/XPS360/save-backups/<date>/.";
+                     : TF("Copy to USB drive writes a save to {}/XPS360/save-backups/<date>/.",
+                          drives.front().path);
         rows.push_back(std::move(r));
       }
-      subtitle = list.empty() ? "Saved games   \xC2\xB7   " + SmHex8(tid)
-                              : fmt::format("Saved games   \xC2\xB7   {} {}, {}", n,
-                                            n == 1 ? "save" : "saves",
-                                            saves::SizeText(list.front().bytes));
+      subtitle = list.empty() ? TF("Saved games   \xC2\xB7   {}", SmHex8(tid))
+                 : n == 1     ? TF("Saved games   \xC2\xB7   1 save, {}",
+                                   saves::SizeText(list.front().bytes))
+                              : TF("Saved games   \xC2\xB7   {} saves, {}", n,
+                                   saves::SizeText(list.front().bytes));
     } else {
       // ------------------------------------------------ backups
       uint32_t tid = 0;
@@ -280,7 +283,7 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
       std::string last_stamp;
       for (const auto& b : list) {
         if (b.stamp != last_stamp) {
-          header("Backed up " + saves::StampText(b.stamp));
+          header(TF("Backed up {}", saves::StampText(b.stamp)));
           last_stamp = b.stamp;
         }
         bool on_console = false;
@@ -296,14 +299,15 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         r.tall = true;
         r.icon = icons::kHistory;
         r.label = b.Shown();
-        r.sub = (tid ? std::string() : gpd_names[b.title_id] + "   \xC2\xB7   ") + tag_of(b.xuid) +
-                (on_console ? "" : "   \xC2\xB7   not on the console now");
+        r.sub = TF("{}{}{}", tid ? std::string() : gpd_names[b.title_id] + "   \xC2\xB7   ",
+                   tag_of(b.xuid),
+                   on_console ? "" : i18n::T("   \xC2\xB7   not on the console now"));
         r.value = saves::SizeText(b.bytes);
-        r.help = "Backed up " + saves::StampText(b.stamp) + " (" + b.stamp + "). File: " +
-                 b.name + ". " +
-                 (on_console ? "Restore replaces the save now on the console with this one."
-                             : "The save is not on the console: Restore puts it back.") +
-                 " Cross: restore it or delete this backup.";
+        r.help = TF("Backed up {} ({}). File: {}. {} Cross: restore it or delete this backup.",
+                    saves::StampText(b.stamp), b.stamp, b.name,
+                    i18n::T(on_console
+                                ? "Restore replaces the save now on the console with this one."
+                                : "The save is not on the console: Restore puts it back."));
         picture(r, saves::Thumbnail(b));
         const saves::Save copy = b;
         r.act = [this, copy, on_console](Row&) { BackupMenu(copy, on_console); };
@@ -313,7 +317,7 @@ bool MetroHome::SavesBuildPage(uint32_t id, PageKind kind, int game) {
         header("Backups");
         info("No backups", "", "Backups are in /data/xps360/save-backups/<date>/.");
       }
-      subtitle = fmt::format("Save backups   \xC2\xB7   {}", list.size());
+      subtitle = TF("Save backups   \xC2\xB7   {}", list.size());
     }
     std::lock_guard<std::mutex> lock(page_mutex_);
     page_rows_.push_back({id, std::move(rows), subtitle});
@@ -352,12 +356,12 @@ void MetroHome::SaveMenu(const saves::Save& s, const std::vector<saves::Drive>& 
                          size_t backups, const std::string& game, const std::string& tag) {
   Popup p;
   p.title = s.Shown();
-  p.text = game + "   \xC2\xB7   " + tag + "   \xC2\xB7   " + saves::SizeText(s.bytes) +
-           "   \xC2\xB7   saved " + saves::DateText(s.mtime);
+  p.text = TF("{}   \xC2\xB7   {}   \xC2\xB7   {}   \xC2\xB7   saved {}", game, tag,
+              saves::SizeText(s.bytes), saves::DateText(s.mtime));
   // Copy to USB drive (greyed without one; a choice with several).
   p.items.push_back(
       {drives.empty() ? std::string("Copy to USB drive (none connected)")
-                      : "Copy to " + drives.front().name,
+                      : TF("Copy to {}", i18n::T(drives.front().name)),
        !drives.empty(), [this, s, drives] {
          if (drives.size() > 1) {
            Popup q;
@@ -392,9 +396,9 @@ void MetroHome::SaveMenu(const saves::Save& s, const std::vector<saves::Drive>& 
   p.items.push_back({"Delete...", true, [this, s] {
                        Popup q;
                        q.title = "Delete this save?";
-                       q.text = s.Shown() + " (" + saves::SizeText(s.bytes) +
-                                ") is deleted from the console. To keep a copy, choose "
-                                "Back up first.";
+                       q.text = TF("{} ({}) is deleted from the console. To keep a copy, "
+                                   "choose Back up first.",
+                                   s.Shown(), saves::SizeText(s.bytes));
                        q.items.push_back({"Delete", true, [this, s] {
                                             SaveWork("Deleting", "Deleted", [s](std::string* rep) {
                                               return saves::Delete(s, rep);
@@ -411,17 +415,17 @@ void MetroHome::SaveMenu(const saves::Save& s, const std::vector<saves::Drive>& 
 void MetroHome::BackupMenu(const saves::Save& b, bool on_console) {
   Popup p;
   p.title = b.Shown();
-  p.text = "Backed up " + saves::StampText(b.stamp) + "   \xC2\xB7   " +
-           saves::SizeText(b.bytes);
+  p.text = TF("Backed up {}   \xC2\xB7   {}", saves::StampText(b.stamp),
+              saves::SizeText(b.bytes));
   p.items.push_back({"Restore...", true, [this, b, on_console] {
                        Popup q;
                        q.title = on_console ? "Replace the save?" : "Restore this save?";
                        q.text = on_console
-                                    ? "The save " + b.Shown() +
-                                          " now on the console is replaced by this backup "
-                                          "of " + saves::StampText(b.stamp) + "."
-                                    : b.Shown() + " from " + saves::StampText(b.stamp) +
-                                          " goes back on the console.";
+                                    ? TF("The save {} now on the console is replaced by "
+                                         "this backup of {}.",
+                                         b.Shown(), saves::StampText(b.stamp))
+                                    : TF("{} from {} goes back on the console.", b.Shown(),
+                                         saves::StampText(b.stamp));
                        q.items.push_back({"Restore", true, [this, b] {
                                             SaveWork("Restoring", "Restored",
                                                      [b](std::string* rep) {
@@ -435,9 +439,9 @@ void MetroHome::BackupMenu(const saves::Save& b, bool on_console) {
   p.items.push_back({"Delete backup...", true, [this, b] {
                        Popup q;
                        q.title = "Delete this backup?";
-                       q.text = "The backup of " + b.Shown() + " from " +
-                                saves::StampText(b.stamp) +
-                                " is deleted. The save on the console stays.";
+                       q.text = TF("The backup of {} from {} is deleted. The save on the "
+                                   "console stays.",
+                                   b.Shown(), saves::StampText(b.stamp));
                        q.items.push_back({"Delete backup", true, [this, b] {
                                             SaveWork("Deleting", "Deleted",
                                                      [b](std::string* rep) {

@@ -379,6 +379,33 @@ static bool LookupGuestRuntimeFunction(uint32_t address, uint32_t* out_start,
   return true;
 }
 
+// XPS360 eh1: what an unwind can land in (way3_ps5.cc eh1).
+extern "C" int XPS360GuestFunctionCatchKind(uint32_t address,
+                                            uint32_t* length) {
+  uint32_t start = 0;
+  uint32_t packed = 0;
+  *length = 0;
+  // Only the entry of a function that starts here (a helper inside another
+  // entry's range is not that function).
+  if (!LookupGuestRuntimeFunction(address, &start, &packed) || start != address) {
+    return 0;
+  }
+  *length = ((packed >> 8) & 0x3FFFFF) * 4;
+  if (!(packed >> 31) || !IsGuestRangeReadable(start - 8, 8)) {
+    return 0;
+  }
+  auto* words = kernel_memory()->TranslateVirtual<xe::be<uint32_t>*>(start - 8);
+  const uint32_t data = words[1];
+  if (data && IsGuestRangeReadable(data, sizeof(x_FuncInfo))) {
+    auto* info = kernel_memory()->TranslateVirtual<x_FuncInfo*>(data);
+    const uint32_t magic = info->magic_number;
+    if (magic >= 0x19930520 && magic <= 0x19930522) {
+      return int32_t(info->try_block_count) > 0 ? 1 : 0;
+    }
+  }
+  return 2;
+}
+
 // Walks the back chain, annotating each frame with its .pdata entry.
 // A frame holds its entry sp in the back chain word and its saved lr 8 bytes
 // below that. The packed word is logged raw so the decode stays checkable.

@@ -179,6 +179,9 @@ class CommandProcessor {
   ZPDMode GetZPDMode() const { return cached_zpd_mode_; }
   // Set ZPD mode (updates both cvar and cached value).
   void SetZPDMode(ZPDMode mode);
+  // XPS360 ac2 sync: take occlusion_query again after a built-in per-game
+  // option set it (before guest code runs; no game config file written).
+  void Xps360SyncZPDModeFromCvar();
 
   // "Desired" is for the external thread managing the post-processing effect.
   SwapPostEffect GetDesiredSwapPostEffect() const {

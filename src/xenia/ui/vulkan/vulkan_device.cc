@@ -29,6 +29,16 @@
 
 #include "xenia/base/cvar.h"
 #include "xenia/base/xps360_stats.h"  // XPS360 3f
+#if XE_PLATFORM_PS5
+#include "xenia/ui/vulkan/xps360_fgen_methods.h"  // XPS360 lsfg
+namespace xe {
+namespace ui {
+namespace vulkan {
+int32_t Xps360FrameGenMethod();  // xps360_fgen.inc
+}  // namespace vulkan
+}  // namespace ui
+}  // namespace xe
+#endif
 #include "xenia/base/clock.h"  // XPS360 4e (queue table)
 
 #if XE_PLATFORM_PS5
@@ -1449,6 +1459,66 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
   }
   device->extensions_.ext_1_2_EXT_host_query_reset =
       ext_1_2_EXT_host_query_reset;
+#if XE_PLATFORM_PS5
+  // XPS360 lsfg device: Lossless Scaling frame generation's shaders (read
+  // from Lossless.dll: what they declare), only when it is this game's
+  // method; the default device is unchanged.
+  if (with_gpu_emulation &&
+      properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 2, 0) &&
+      Xps360FrameGenMethod() == fgm::kMethodLossless &&
+      fgm::ProbeLossless().ok) {
+    const fgm::LosslessProbe& lp = fgm::ProbeLossless();
+    fgm::LosslessDevice& ld = fgm::LosslessDeviceState();
+    ld.asked = true;
+    if (lp.needs_memory_model && features_1_2.supported.vulkanMemoryModel) {
+      features_1_2.enabled.vulkanMemoryModel = VK_TRUE;
+      features_1_2.enabled.vulkanMemoryModelDeviceScope =
+          features_1_2.supported.vulkanMemoryModelDeviceScope;
+    }
+    if (lp.needs_float16) {
+      features_1_2.enabled.shaderFloat16 |= features_1_2.supported.shaderFloat16;
+    }
+    if (lp.needs_int8) {
+      features_1_2.enabled.shaderInt8 |= features_1_2.supported.shaderInt8;
+    }
+    if (lp.needs_int16) {
+      enabled_features.shaderInt16 |= supported_features.shaderInt16;
+    }
+    if (lp.needs_extended_formats) {
+      enabled_features.shaderStorageImageExtendedFormats =
+          supported_features.shaderStorageImageExtendedFormats;
+    }
+    if (lp.needs_storage_read_without_format) {
+      enabled_features.shaderStorageImageReadWithoutFormat =
+          supported_features.shaderStorageImageReadWithoutFormat;
+    }
+    if (lp.needs_storage_write_without_format) {
+      enabled_features.shaderStorageImageWriteWithoutFormat =
+          supported_features.shaderStorageImageWriteWithoutFormat;
+    }
+    ld.memory_model = features_1_2.enabled.vulkanMemoryModel;
+    ld.float16 = features_1_2.enabled.shaderFloat16;
+    ld.int8 = features_1_2.enabled.shaderInt8;
+    ld.int16 = enabled_features.shaderInt16;
+    ld.extended_formats = enabled_features.shaderStorageImageExtendedFormats;
+    ld.storage_read_without_format =
+        enabled_features.shaderStorageImageReadWithoutFormat;
+    ld.storage_write_without_format =
+        enabled_features.shaderStorageImageWriteWithoutFormat;
+    ld.text = std::string("vulkanMemoryModel ") +
+              (ld.memory_model ? "on" : "off") + ", shaderFloat16 " +
+              (ld.float16 ? "on" : "off") + ", shaderInt8 " +
+              (ld.int8 ? "on" : "off") + ", shaderInt16 " +
+              (ld.int16 ? "on" : "off") + ", storage images: extended " +
+              "formats " + (ld.extended_formats ? "on" : "off") +
+              ", read without format " +
+              (ld.storage_read_without_format ? "on" : "off") +
+              ", write without format " +
+              (ld.storage_write_without_format ? "on" : "off");
+    XELOGI("XPS360 lsfg device: Lossless Scaling chosen, {} read: {}",
+           lp.path, ld.text);
+  }
+#endif
 
   // shaderDrawParameters (Vulkan 1.1). Needed by shaders reading SV_VertexID
   // with Direct3D semantics, which are compiled to VertexIndex minus BaseVertex

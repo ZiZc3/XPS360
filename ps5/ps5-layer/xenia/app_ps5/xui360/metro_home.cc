@@ -60,6 +60,7 @@
 #include "xenia/app_ps5/xui360/art.h"
 #include "xenia/app_ps5/xui360/canvas.h"
 #include "xenia/app_ps5/xui360/haptics.h"  // XPS360 ui5
+#include "xenia/app_ps5/xui360/i18n.h"     // XPS360 lang
 #include "xenia/app_ps5/pad_feel_ps5.h"     // XPS360 hapt (Settings > Sound)
 #include "xenia/app_ps5/xui360/options.h"  // XPS360 ui6
 #include "xenia/app_ps5/xui360/trainer.h"  // XPS360 trainer
@@ -132,6 +133,7 @@ DECLARE_bool(ps5_game_fixes);
 DECLARE_bool(ps5_content_drop_install);  // XPS360 ui9 (xui360/content.cc)
 DECLARE_bool(ps5_extra_pads);            // XPS360 ui9 (profile_manager.cc)
 DECLARE_int32(ps5_language);             // XPS360 lang (kernel/xconfig.cc)
+DECLARE_int32(ps5_ui_language);          // XPS360 lang (xui360/i18n.cc)
 DECLARE_int32(ps5_region);               // XPS360 lang
 DECLARE_int32(ps5_country);              // XPS360 lang
 DECLARE_string(ps5_padmap);              // XPS360 ctrl (dualsense_input_ps5.cc)
@@ -154,6 +156,7 @@ using launcher::Game;
 using launcher::Image;
 using Clock = std::chrono::steady_clock;
 using anim::Ease;
+using i18n::TF;  // XPS360 lang: text made at run time (i18n.h)
 
 int64_t SteadyNowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -200,7 +203,7 @@ void NotifyNewGames(const std::vector<Game>& games) {
       return;
     }
     if (fresh.size() > 3) {
-      notify::Event(std::to_string(fresh.size()) + " games added");
+      notify::Event(TF("{} games added", fresh.size()));
     } else {
       for (const G* g : fresh) {
         // XPS360 nt icon: a new game has no title id yet - the title reader
@@ -222,7 +225,7 @@ void NotifyNewGames(const std::vector<Game>& games) {
         }
         XELOGI("XPS360 nt: {} added, title {:08X}, icon {}", name, tid,
                notify::GameIcon(tid));
-        notify::Event(name + " added", "", notify::GameIcon(tid));
+        notify::Event(TF("{} added", name), "", notify::GameIcon(tid));
       }
     }
   }).detach();
@@ -916,6 +919,13 @@ class MetroHome final : public launcher::View {
   // Frame thread only.
   anim::Clock clock_;
   double now_ = 0;
+  // XPS360 lang: the App language picker's choice, applied once the picker
+  // has been still for a moment (applying every step flipped the layout to
+  // and from right to left under the stepping, and Left / Right with it).
+  int pending_ui_lang_ = -1;
+  bool input_swapped_ = false;  // Left / Right swapped last frame (RTL)
+  double pending_ui_lang_t_ = 0;
+  void ApplyPendingUiLanguage(bool now);
   std::atomic<double> now_shared_{0};
   std::vector<Game> games_;
   std::vector<TextureId> icons_;
@@ -1506,6 +1516,31 @@ void MetroHome::OpenDetails(int game) {
 }
 
 // ------------------------------------------------------------ input
+void MetroHome::ApplyPendingUiLanguage(bool now) {
+  if (pending_ui_lang_ < 0 || (!now && now_ - pending_ui_lang_t_ < 1.0)) return;
+  const int v = pending_ui_lang_;
+  pending_ui_lang_ = -1;
+  if (v == int(cvars::ps5_ui_language)) return;
+  const bool rtl_before = i18n::Rtl();
+  cvars::ps5_ui_language = v;
+  i18n::Refresh();
+  Canvas::Prewarm();
+  // Rows keep texts made when they were built (counts, values): every open
+  // page is made again in the new language (the focus stays on its row).
+  for (const auto& page : pages_) BuildPage(page->id, page->kind, page->game);
+  XELOGI("XPS360 lang: app language set to {} in Settings ({:.2f} s after the last "
+         "step, right to left {} -> {})",
+         v, now_ - pending_ui_lang_t_, rtl_before, i18n::Rtl());
+  // The file gets the newest choice even when two writes overlap (each
+  // writer thread writes what is newest when it runs, not what it was given).
+  static std::atomic<int> to_save{-1};
+  to_save.store(v);
+  std::thread([] {
+    const int w = to_save.load();
+    if (w >= 0) options::SetSetting("ps5_ui_language", std::to_string(w));
+  }).detach();
+}
+
 void MetroHome::HandleInput(float dt) {
   xe::hid::X_INPUT_STATE st{};
   uint16_t buttons = 0;
@@ -1514,6 +1549,38 @@ void MetroHome::HandleInput(float dt) {
     buttons = st.gamepad.buttons;
     lx = int16_t(st.gamepad.thumb_lx);
     ly = int16_t(st.gamepad.thumb_ly);
+  }
+  ApplyPendingUiLanguage(false);  // XPS360 lang
+  // XPS360 lang: right to left (Arabic) the layout is mirrored, so Left /
+  // Right and LB / RB swap too (not on the keyboard, which keeps its own, nor
+  // on the controller page, whose drawing of the pad is never mirrored).
+  const bool ctrl_page = !theme_page_ && !pages_.empty() &&
+                         pages_.back()->kind == PageKind::kController;
+  if (i18n::Rtl() && !kb_open_ && !ctrl_page) {
+    using namespace xe::hid;
+    const uint16_t pairs[2][2] = {{X_INPUT_GAMEPAD_DPAD_LEFT, X_INPUT_GAMEPAD_DPAD_RIGHT},
+                                  {X_INPUT_GAMEPAD_LEFT_SHOULDER, X_INPUT_GAMEPAD_RIGHT_SHOULDER}};
+    for (const auto& p : pairs) {
+      const bool a = buttons & p[0], b = buttons & p[1];
+      buttons = uint16_t((buttons & ~(p[0] | p[1])) | (a ? p[1] : 0) | (b ? p[0] : 0));
+    }
+    lx = -lx;
+  }
+  // XPS360 lang: when Left / Right swap or unswap (the language went to or
+  // from Arabic, or into / out of the keyboard or the controller page), a
+  // button or stick still held would read as a new press the other way: the
+  // App language picker stepped back the moment Arabic came or went. The
+  // held state is taken as it is now, with no new presses this frame.
+  const bool swapped = i18n::Rtl() && !kb_open_ && !ctrl_page;
+  if (swapped != input_swapped_) {
+    input_swapped_ = swapped;
+    if ((buttons & ~buttons_was_) || std::abs(lx) > 20000) {
+      XELOGI("XPS360 lang: Left / Right {} with input held: held buttons {:04X}, "
+             "stick {} taken as held (no press)",
+             swapped ? "swapped" : "unswapped", buttons, lx);
+    }
+    buttons_was_ = buttons;
+    page_hdir_ = lx < -20000 ? -1 : lx > 20000 ? 1 : 0;
   }
   if (buttons || std::abs(lx) > 8000 || std::abs(ly) > 8000) {
     last_input_ms_.store(SteadyNowMs());
@@ -1737,13 +1804,14 @@ void MetroHome::StartGame(int index) {
     std::string drive;
     const std::string name = launcher::DriveName(g.key, &drive);
     if (drive == "/data") {
-      ShowMessage("Game not found", Title(index) + " is not at " + g.key +
-                                        " any more. Remove it in Game Options, or add it "
-                                        "again from Add Games.");
+      ShowMessage("Game not found",
+                  TF("{} is not at {} any more. Remove it in Game Options, or add it "
+                     "again from Add Games.",
+                     Title(index), g.key));
     } else {
       ShowMessage("Drive not connected",
-                  Title(index) + " is on " + name + " (" + g.key +
-                      "). Connect that drive, then start the game again.");
+                  TF("{} is on {} ({}). Connect that drive, then start the game again.",
+                     Title(index), name, g.key));
     }
     return;
   }
@@ -2079,6 +2147,10 @@ void MetroHome::DrawStatus(Canvas& cv, float right_x) {
     const int h12 = tmv.tm_hour % 12 == 0 ? 12 : tmv.tm_hour % 12;
     std::snprintf(clock, sizeof(clock), "%d:%02d %s", h12, tmv.tm_min,
                   tmv.tm_hour < 12 ? "AM" : "PM");
+    // XPS360 lang: other languages, a 24-hour clock.
+    if (i18n::Current() != i18n::kEnglish) {
+      std::snprintf(clock, sizeof(clock), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+    }
   }
   const float cw = Canvas::Measure(Font::kSemilight, 22, clock);
   float x = right_x - cw;
@@ -2530,7 +2602,7 @@ void MetroHome::DrawTile(Canvas& cv, int pivot, int index, const Item& b,
     DrawHero(cv, b);  // ui5: the living hero tile
     picture = true;
     const int game = HeroGame();
-    label = game == play_index_ ? "Continue " + Title(game) : Title(game);
+    label = game == play_index_ ? TF("Continue {}", Title(game)) : Title(game);
   } else if (pivot == kHome) {
     const int game = HomeGame(index);
     cv.Rect(b.x, b.y, b.w, b.h, t.tile);
@@ -2555,7 +2627,7 @@ void MetroHome::DrawTile(Canvas& cv, int pivot, int index, const Item& b,
       } else {
         DrawSystemIcon(cv, 100, b.x + b.w / 2, b.y + b.h * 0.42f);
       }
-      label = (index == kPlay ? "Play " : "") + Title(game);
+      label = index == kPlay ? TF("Play {}", Title(game)) : Title(game);
       if (index == kPlay || index == kHero) {
         // The disc badge of the 360's "Play <game>" tile.
         const float bx = b.x + b.w - 18, by = b.y + 17;
@@ -3058,8 +3130,7 @@ void MetroHome::DrawLibrary(Canvas& cv, float opacity, float dx, float scale) {
   if (!order_.empty()) {
     const int pos_f = std::clamp(focus_[kGames], 0, int(order_.size()) - 1);
     const int f = order_[pos_f];
-    const std::string count =
-        std::to_string(pos_f + 1) + " of " + std::to_string(order_.size()) + "  ";
+    const std::string count = TF("{} of {}  ", pos_f + 1, order_.size());
     const float cw = cv.Text(Font::kSemilight, 19, l.x0 + dx, l.counter_baseline,
                              l.counter, count);
     cv.Text(Font::kSemilight, 19, l.x0 + dx + cw + 1, l.counter_baseline + 1.5f,
@@ -3072,13 +3143,12 @@ void MetroHome::DrawLibrary(Canvas& cv, float opacity, float dx, float scale) {
     if (play.last) {
       const int64_t ago = std::max<int64_t>(0, int64_t(std::time(nullptr)) - play.last);
       const int64_t days = ago / 86400;
-      when = days == 0   ? "played today"
-             : days == 1 ? "played yesterday"
-                         : "played " + std::to_string(days) + " days ago";
+      when = days == 0   ? i18n::T("played today")
+             : days == 1 ? i18n::T("played yesterday")
+                         : TF("played {} days ago", days);
       const int64_t m = play.seconds / 60;
-      when += "  \u00b7  " +
-              (m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min"
-                       : std::to_string(m) + " min");
+      when = TF("{}  \u00b7  {}", when,
+                m >= 60 ? TF("{} h {} min", m / 60, m % 60) : TF("{} min", m));
     } else {
       when = "never played";
     }
@@ -3139,7 +3209,8 @@ void MetroHome::DrawDetails(Canvas& cv, float e) {
   float y = y0 + 20;
   auto fact = [&](const std::string& k, const std::string& v) {
     if (v.empty()) return;
-    const float kw = cv.Text(Font::kSemilight, 18, fx, y, Color::Hex(0xB8B8B8), k + "  ");
+    const float kw = cv.Text(Font::kSemilight, 18, fx, y, Color::Hex(0xB8B8B8),
+                             TF("{}  ", i18n::T(k)));  // XPS360 lang
     cv.Text(Font::kSemilight, 18, fx + kw, y, Color::Hex(0xFFFFFF), v, 0, 640);
     y += 28;
   };
@@ -3150,13 +3221,14 @@ void MetroHome::DrawDetails(Canvas& cv, float e) {
   if (play.last) {
     char buf[64];
     const std::tm tmv = LocalTm(play.last);  // ui7: time zone
-    std::strftime(buf, sizeof(buf), "%d %b %Y", &tmv);
+    // XPS360 lang: English as before; other languages a numeric date.
+    std::strftime(buf, sizeof(buf),
+                  i18n::Current() == i18n::kEnglish ? "%d %b %Y" : "%Y-%m-%d", &tmv);
     fact("Last played", buf);
     const int64_t m = play.seconds / 60;
-    fact("Play time", (m >= 60 ? std::to_string(m / 60) + " h " : std::string()) +
-                          std::to_string(m % 60) + " min (" +
-                          std::to_string(play.sessions) +
-                          (play.sessions == 1 ? " session)" : " sessions)"));
+    const std::string t = m >= 60 ? TF("{} h {} min", m / 60, m % 60) : TF("{} min", m % 60);
+    fact("Play time", play.sessions == 1 ? TF("{} (1 session)", t)
+                                         : TF("{} ({} sessions)", t, play.sessions));
   } else {
     fact("Last played", "never");
   }
@@ -3175,9 +3247,10 @@ void MetroHome::DrawDetails(Canvas& cv, float e) {
     }
     const bool plat = ach.known && ach.total > 0 && ach.unlocked == ach.total;
     const std::string pct =
-        fmt::format("{} %  ({} of {})", ach.total ? ach.unlocked * 100 / ach.total : 0,
-                    ach.unlocked, ach.total);
-    const float kw = cv.Text(Font::kSemilight, 18, fx, y, Color::Hex(0xB8B8B8), "Trophies  ");
+        TF("{} %  ({} of {})", ach.total ? ach.unlocked * 100 / ach.total : 0, ach.unlocked,
+           ach.total);
+    const float kw = cv.Text(Font::kSemilight, 18, fx, y, Color::Hex(0xB8B8B8),
+                             TF("{}  ", i18n::T("Trophies")));  // XPS360 lang
     float tx = fx + kw + cv.Text(Font::kSemilight, 18, fx + kw, y, Color::Hex(0xFFFFFF), pct) + 18;
     for (int t = trophy::kPlatinum; t >= trophy::kBronze; --t) {
       const int n = t == trophy::kPlatinum ? (plat ? 1 : 0) : tc.n[t];
@@ -3187,8 +3260,8 @@ void MetroHome::DrawDetails(Canvas& cv, float e) {
     }
     y += 28;
   } else if (ach.known || ach.unlocked) {
-    fact("Achievements", fmt::format("{} of {} unlocked,  G {} of {}", ach.unlocked,
-                                     ach.total, ach.score_unlocked, ach.score_total));
+    fact("Achievements", TF("{} of {} unlocked,  G {} of {}", ach.unlocked, ach.total,
+                            ach.score_unlocked, ach.score_total));
   }
   if (game.title_id) fact("Title ID", fmt::format("{:08X}", game.title_id));
   y += 14;

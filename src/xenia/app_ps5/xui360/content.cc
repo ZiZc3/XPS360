@@ -7,6 +7,7 @@
  */
 
 #include "xenia/app_ps5/xui360/content.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -42,6 +43,8 @@ DEFINE_bool(ps5_content_drop_install, true,
 #endif
 
 namespace xps360::xui::content {
+
+using i18n::TF;  // XPS360 lang
 
 namespace {
 
@@ -195,13 +198,13 @@ bool CopyFile(const std::string& src, const std::string& dst, std::string* why,
               const std::function<void(uint64_t, uint64_t)>& progress) {
   FILE* in = std::fopen(src.c_str(), "rb");
   if (!in) {
-    *why = "cannot read " + src + " (" + std::strerror(errno) + ")";
+    *why = TF("cannot read {} ({})", src, std::strerror(errno));
     return false;
   }
   const std::string part = dst + ".part";
   FILE* out = std::fopen(part.c_str(), "wb");
   if (!out) {
-    *why = "cannot write " + part + " (" + std::strerror(errno) + ")";
+    *why = TF("cannot write {} ({})", part, std::strerror(errno));
     std::fclose(in);
     return false;
   }
@@ -214,11 +217,11 @@ bool CopyFile(const std::string& src, const std::string& dst, std::string* why,
     const size_t n = std::fread(buf.get(), 1, 8u << 20, in);
     if (!n) {
       ok = !std::ferror(in);
-      if (!ok) *why = "read error in " + src;
+      if (!ok) *why = TF("read error in {}", src);
       break;
     }
     if (std::fwrite(buf.get(), 1, n, out) != n) {
-      *why = "write failed (disk full?) at " + SizeText(done);
+      *why = TF("write failed (disk full?) at {}", SizeText(done));
       ok = false;
       break;
     }
@@ -231,7 +234,7 @@ bool CopyFile(const std::string& src, const std::string& dst, std::string* why,
     ok = false;
   }
   if (ok && total && done != total) {
-    *why = "copied " + SizeText(done) + " of " + SizeText(total);
+    *why = TF("copied {} of {}", SizeText(done), SizeText(total));
     ok = false;
   }
   if (!ok) {
@@ -239,7 +242,7 @@ bool CopyFile(const std::string& src, const std::string& dst, std::string* why,
     return false;
   }
   if (std::rename(part.c_str(), dst.c_str()) != 0) {
-    *why = "cannot rename " + part + " (" + std::strerror(errno) + ")";
+    *why = TF("cannot rename {} ({})", part, std::strerror(errno));
     std::remove(part.c_str());
     return false;
   }
@@ -252,7 +255,7 @@ bool MoveTree(const std::string& from, const std::string& to, std::string* why) 
   const size_t slash = to.find_last_of('/');
   if (slash != std::string::npos) MkDirs(to.substr(0, slash));
   if (std::rename(from.c_str(), to.c_str()) == 0) return true;
-  *why = "cannot move " + from + " to " + to + " (" + std::strerror(errno) + ")";
+  *why = TF("cannot move {} to {} ({})", from, to, std::strerror(errno));
   return false;
 }
 
@@ -459,16 +462,19 @@ Check CheckInstall(const std::string& src, uint32_t title_id) {
     c.verdict = Verdict::kWrongType;
     c.text = c.info.magic == "XEX2"
                  ? "This is a game executable, not an update (.xexp)."
-                 : std::string("This package is ") + TypeWord(c.info.content_type) +
-                       ", not downloadable content or a title update.";
+                 : TF("This package is {}, not downloadable content or a title update.",
+                      i18n::T(TypeWord(c.info.content_type)));
     return c;
   }
   if (c.info.title_id != title_id) {
     c.verdict = Verdict::kWrongTitle;
-    c.text = "This " + std::string(kind == Kind::kUpdate ? "update" : "content") +
-             " is for title " + Hex8(c.info.title_id) +
-             (c.info.title_name.empty() ? std::string() : " (" + c.info.title_name + ")") +
-             "; this game is " + Hex8(title_id) + ".";
+    const std::string named =
+        c.info.title_name.empty() ? std::string() : " (" + c.info.title_name + ")";
+    c.text = kind == Kind::kUpdate
+                 ? TF("This update is for title {}{}; this game is {}.", Hex8(c.info.title_id),
+                      named, Hex8(title_id))
+                 : TF("This content is for title {}{}; this game is {}.",
+                      Hex8(c.info.title_id), named, Hex8(title_id));
     return c;
   }
   const uint32_t type = kind == Kind::kUpdate ? kTypeUpdate : kTypeDlc;
@@ -491,18 +497,24 @@ Check CheckInstall(const std::string& src, uint32_t title_id) {
                                                   : Measure(where);
     if (have == uint64_t(src_st.st_size)) {
       c.verdict = Verdict::kSame;
-      c.text = std::string("Already installed") + (c.existing_off ? " (switched off)." : ".");
+      c.text = c.existing_off ? "Already installed (switched off)." : "Already installed.";
     } else {
       c.verdict = Verdict::kExists;
-      c.text = "Another " + std::string(kind == Kind::kUpdate ? "update" : "package") +
-               " named " + name + " is installed (" + SizeText(have) +
-               "). Replace it with this one (" + SizeText(uint64_t(src_st.st_size)) + ")?";
+      c.text = kind == Kind::kUpdate
+                   ? TF("Another update named {} is installed ({}). Replace it with this one "
+                        "({})?",
+                        name, SizeText(have), SizeText(uint64_t(src_st.st_size)))
+                   : TF("Another package named {} is installed ({}). Replace it with this "
+                        "one ({})?",
+                        name, SizeText(have), SizeText(uint64_t(src_st.st_size)));
     }
     return c;
   }
   c.verdict = Verdict::kOk;
-  c.text = std::string(KindName(kind)) + ": " + c.info.display_name +
-           (kind == Kind::kUpdate ? ", version " + VersionText(c.info.version) : "") + ".";
+  c.text = kind == Kind::kUpdate
+               ? TF("{}: {}, version {}.", i18n::T(KindName(kind)), c.info.display_name,
+                    VersionText(c.info.version))
+               : TF("{}: {}.", i18n::T(KindName(kind)), c.info.display_name);
   return c;
 }
 
@@ -525,7 +537,7 @@ bool Install(const std::string& src, uint32_t title_id, bool replace, bool move,
     if (c.verdict == Verdict::kExists) {
       // The user said Replace: the old package (and its header) goes.
       if (!RemoveTree(c.where)) {
-        *report = "Could not remove the old package " + c.where + ".";
+        *report = TF("Could not remove the old package {}.", c.where);
         return false;
       }
       const std::string root = c.existing_off ? g_roots.off : g_roots.content;
@@ -535,7 +547,7 @@ bool Install(const std::string& src, uint32_t title_id, bool replace, bool move,
     std::string target = c.dest;
     if (c.info.magic == "XEX2") {
       if (!MkDirs(c.dest)) {
-        *report = "Could not make " + c.dest + ".";
+        *report = TF("Could not make {}.", c.dest);
         return false;
       }
       target = c.dest + "/default.xexp";
@@ -555,8 +567,8 @@ bool Install(const std::string& src, uint32_t title_id, bool replace, bool move,
       const int64_t have = freespace::FreeBytes(c.dest.substr(0, c.dest.find_last_of('/')));
       if (have >= 0 && need > 0 && have < need + (64ll << 20)) {
         if (c.info.magic == "XEX2") RemoveTree(c.dest);
-        *report = "Not enough free space: it needs " + SizeText(uint64_t(need)) + ", " +
-                  SizeText(uint64_t(have)) + " is free.";
+        *report = TF("Not enough free space: it needs {}, {} is free.",
+                     SizeText(uint64_t(need)), SizeText(uint64_t(have)));
         CLOG("install of %s: needs %lld bytes, %lld free", src.c_str(), (long long)need,
              (long long)have);
         return false;
@@ -566,14 +578,14 @@ bool Install(const std::string& src, uint32_t title_id, bool replace, bool move,
     }
     if (!ok) {
       if (c.info.magic == "XEX2") RemoveTree(c.dest);
-      *report = "Install failed: " + why + ".";
+      *report = TF("Install failed: {}.", why);
       CLOG("install of %s failed: %s", src.c_str(), why.c_str());
       return false;
     }
   }
   CLOG("installed %s -> %s (%s, %s %s)", src.c_str(), c.dest.c_str(),
        KindName(kind), c.info.display_name.c_str(), VersionText(c.info.version).c_str());
-  *report = std::string(KindName(kind)) + " installed: " + c.info.display_name + ".";
+  *report = TF("{} installed: {}.", i18n::T(KindName(kind)), c.info.display_name);
   if (kind == Kind::kUpdate) {
     // The new update is the one used (Edge applies the first TU it lists).
     std::string r2;
@@ -589,13 +601,13 @@ bool SetEnabled(const Installed& item, bool on, std::string* report) {
   const std::string& from_root = on ? g_roots.off : g_roots.content;
   const std::string& to_root = on ? g_roots.content : g_roots.off;
   if (item.path.compare(0, from_root.size(), from_root) != 0) {
-    *report = "Not where it should be: " + item.path;
+    *report = TF("Not where it should be: {}", item.path);
     return false;
   }
   const std::string rel = item.path.substr(from_root.size());
   const std::string to = to_root + rel;
   if (Exists(to)) {
-    *report = "A package of that name is already " + std::string(on ? "on" : "off") + ".";
+    *report = on ? "A package of that name is already on." : "A package of that name is already off.";
     return false;
   }
   std::string why;
@@ -610,7 +622,7 @@ bool SetEnabled(const Installed& item, bool on, std::string* report) {
     MoveTree(h_from, HeaderPath(to_root, item.info.title_id, item.info.content_type, item.file), &w2);
   }
   CLOG("%s %s", on ? "switched on" : "switched off", rel.c_str());
-  *report = std::string(item.info.display_name) + (on ? " is on." : " is off.");
+  *report = on ? TF("{} is on.", item.info.display_name) : TF("{} is off.", item.info.display_name);
   return true;
 }
 
@@ -623,8 +635,11 @@ bool UseUpdate(uint32_t title_id, const std::string& file, std::string* report) 
     if (it.enabled == want) continue;
     std::string r;
     ok &= SetEnabled(it, want, &r);
-    if (!want && it.enabled) out += (out.empty() ? "" : " ") + std::string("Other update switched off: ") + it.file + ".";
-    if (r.size() && !ok) out += " " + r;
+    if (!want && it.enabled) {
+      out = TF("{}{}", out.empty() ? std::string() : out + " ",
+               TF("Other update switched off: {}.", it.file));
+    }
+    if (r.size() && !ok) out = TF("{} {}", out, i18n::T(r));
   }
   *report = out;
   return ok;
@@ -670,7 +685,8 @@ int InstallFromDrop(uint32_t title_id, std::string* report) {
         out += (out.empty() ? "" : " ") + r;
       }
     } else {
-      out += (out.empty() ? "" : " ") + BaseName(p) + ": " + c.text + " Left in the drop folder.";
+      out = TF("{}{}", out.empty() ? std::string() : out + " ",
+               TF("{}: {} Left in the drop folder.", BaseName(p), i18n::T(c.text)));
     }
   }
   if (!out.empty()) CLOG("drop folder for %s: %s", Hex8(title_id).c_str(), out.c_str());
@@ -748,10 +764,10 @@ std::vector<Entry> PickerRoots() {
   };
   add("/data", "Console storage (/data)");
   for (int i = 0; i < 8; ++i) {
-    add("/mnt/usb" + std::to_string(i), "USB drive " + std::to_string(i) + " (/mnt/usb" + std::to_string(i) + ")");
+    add("/mnt/usb" + std::to_string(i), TF("USB drive {} (/mnt/usb{})", i, i));
   }
   for (int i = 0; i < 4; ++i) {
-    add("/mnt/ext" + std::to_string(i), "Extended storage " + std::to_string(i) + " (/mnt/ext" + std::to_string(i) + ")");
+    add("/mnt/ext" + std::to_string(i), TF("Extended storage {} (/mnt/ext{})", i, i));
   }
   return out;
 }

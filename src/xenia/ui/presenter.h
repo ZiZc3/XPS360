@@ -202,6 +202,8 @@ class Presenter {
       // AMD FidelityFX Super Resolution upsampling, Contrast Adaptive
       // Sharpening otherwise.
       kFsr,
+      // XPS360 nis config: NVIDIA Image Scaling (the PS5 Vulkan presenter).
+      kXps360Nis,
     };
 
     // This value is used as a lerp factor.
@@ -435,6 +437,9 @@ class Presenter {
     kFsrEasu,
     kFsrRcas,
     kFsrRcasDither,
+    // XPS360 nis effect: NVScaler, a compute pass (xps360_pq.inc NisRecord),
+    // never the final effect (bilinear after it).
+    kXps360Nis,
 
     kCount,
   };
@@ -461,6 +466,7 @@ class Presenter {
       GuestOutputPaintEffect effect) {
     switch (effect) {
       case GuestOutputPaintEffect::kFsrEasu:
+      case GuestOutputPaintEffect::kXps360Nis:  // XPS360 nis final
         return false;
       default:
         return true;

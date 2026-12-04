@@ -74,6 +74,7 @@
 #include "xenia/app_ps5/xui360/anim.h"
 #include "xenia/app_ps5/xui360/assets/icons_atlas.h"  // XPS360 gset
 #include "xenia/app_ps5/xui360/canvas.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 #include "xenia/app_ps5/xps360_titleinfo.h"  // XPS360 trophy (achievement lists)
 #include "xenia/app_ps5/xui360/notify.h"     // XPS360 trophy
 #include "xenia/app_ps5/xui360/trophy.h"     // XPS360 trophy
@@ -162,6 +163,7 @@ std::atomic<void (*)(const char* cvar)> xps360_picture_changed_hook{nullptr};
 namespace xe::ui::vulkan {
 bool Xps360FrameGenOn();  // XPS360 fgen
 bool Xps360FrameGenAllowed();  // XPS360 fgoff (parked: rows hidden)
+int32_t Xps360FrameGenMethod();  // XPS360 lsfg (-1 off, 1 Lossless, 2 FSR 3)
 }
 DECLARE_bool(ps5_game_keyboard);  // XPS360 gkb (kernel/xam/xam_ui.cc)
 // kernel/xam/xam_ui.cc (patch gkb): shows the keyboard; |answer| (1 Done +
@@ -195,6 +197,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 namespace vk = xe::ui::vulkan;
+using i18n::TF;  // XPS360 lang: text made at run time (i18n.h)
 
 constexpr const char* kDash = "/data/xps360/launcher/dash";
 constexpr const char* kAchDir = "/data/xps360/launcher/ach";
@@ -440,8 +443,8 @@ std::string LogName(const std::string& key) {
 
 std::string Duration(int64_t seconds) {
   const int64_t m = std::max<int64_t>(0, seconds) / 60;
-  if (m < 60) return std::to_string(m) + " min";
-  return std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min";
+  if (m < 60) return TF("{} min", m);
+  return TF("{} h {} min", m / 60, m % 60);
 }
 
 class GameOverlay final : public vk::Xps360GuestOutputOverlay {
@@ -539,7 +542,7 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
     }
     if (cvars::ps5_achievement_style == 1) {
       const std::string name =
-          fmt::format("Test trophy ({})", trophy::TierName(trophy::TierFor(g)));
+          TF("Test trophy ({})", i18n::T(trophy::TierName(trophy::TierFor(g))));
       SendTrophy(tid, 0, g, name, GameTitle(), plat, true,
                  [this, tid, g, name] { QueueToast(tid, g, name, nullptr, 0, true); },
                  reinterpret_cast<const uint8_t*>(pic.data()), pic.size());
@@ -796,6 +799,16 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
         }
         if (kb_phase_ == KbPhase::kOpen) {
           KbInput(raw, lx, ly, rt, tick, cues, kb_answer);
+        }
+        // XPS360 lang: right to left (Arabic) the Guide is mirrored, so Left /
+        // Right and LB / RB swap too (after the keyboard, which keeps its own).
+        if (i18n::Rtl()) {
+          const uint16_t pairs[2][2] = {{kLeft, kRight}, {kLB, kRB}};
+          for (const auto& p : pairs) {
+            const bool a = raw & p[0], b = raw & p[1];
+            raw = uint16_t((raw & ~(p[0] | p[1])) | (a ? p[1] : 0) | (b ? p[0] : 0));
+          }
+          lx = int16_t(-std::max<int>(lx, -32767));
         }
         if (kb_phase_ == KbPhase::kClosing && now_ - kb_t0_ >= kKbCloseS) {
           kb_phase_ = KbPhase::kClosed;
@@ -1294,7 +1307,7 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
       SRow& r = choice(label, help, std::move(choices), index);
       r.enabled = q.base != nullptr;
       if (!q.base) {
-        r.help = std::string(help) + " (Comes with the picture update.)";
+        r.help = TF("{} (Comes with the picture update.)", i18n::T(help));
         return;
       }
       ::cvar::IConfigVar* t = q.target();
@@ -1318,7 +1331,7 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
       SRow& r = slider(label, help, lo, hi, step, now, " %");
       r.enabled = q.base != nullptr;
       if (!q.base) {
-        r.help = std::string(help) + " (Comes with the picture update.)";
+        r.help = TF("{} (Comes with the picture update.)", i18n::T(help));
         return;
       }
       ::cvar::IConfigVar* t = q.target();
@@ -1337,7 +1350,9 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
         pq_choice("ps5_cas", "Sharpening (CAS)",
                   "AMD FidelityFX CAS: a crisper picture.", {"Off", "On"}, {});
         pq_slider("ps5_cas_strength", "Sharpening strength",
-                  "How strong the sharpening is.", 0, 100, 5, 50);
+                  "How strong the sharpening is (also NVIDIA NIS's "
+                  "sharpness).",
+                  0, 100, 5, 50);
         pq_slider("ps5_gamma", "Brightness",
                   "Lighter or darker than the game draws it (100 % = as the "
                   "game).",
@@ -1359,8 +1374,9 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
         }
         pq_choice("ps5_upscale", "Upscaling",
                   "How the picture is scaled up to the TV. FSR 1 keeps edges "
-                  "clean; Sharpening is a separate row.",
-                  {"Bilinear", "FSR 1"}, {});
+                  "clean; Sharpening is a separate row. NVIDIA NIS sharpens "
+                  "as it scales, at the Sharpening strength.",
+                  {"Bilinear", "FSR 1", "NVIDIA NIS"}, {});
         pq_choice("ps5_aniso", "Texture filtering",
                   "Sharper ground and walls at an angle. Shows when you go "
                   "back to the game (the game has to draw).",
@@ -1380,14 +1396,24 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
         break;
       }
       case kCatPerformance: {
-        if (vk::Xps360FrameGenAllowed()) {  // XPS360 fgoff
+        {
+          // XPS360 lsfg (was fgen, parked): Off / AMD FSR 3 / Lossless
+          // Scaling; ps5_frame_gen_game 0 / 3 / 2. Lossless Scaling needs it
+          // chosen when the game starts (the device's features).
+          const int32_t m = vk::Xps360FrameGenMethod();
           SRow& r = choice("Frame generation",
-                           "Shows a game at a steady 30 fps at 60: a frame made "
-                           "between each two.",
-                           {"Off", "On"}, vk::Xps360FrameGenOn() ? 1 : 0);
-          r.set = [](int i) { cvars::ps5_frame_gen_game = i; };
+                           "Doubles the frame rate on screen: a 30 fps game "
+                           "shows 60; on a 120 Hz TV a 60 fps game shows 120. "
+                           "Costs GPU time. Lossless Scaling needs your own Lossless.dll "
+                           "in /data/xps360/lossless/ and starts with the game "
+                           "(save it, then restart the game).",
+                           {"Off", "AMD FSR 3", "Lossless Scaling"},
+                           m == 2 ? 1 : m == 1 ? 2 : 0);
+          r.set = [](int i) {
+            cvars::ps5_frame_gen_game = i == 1 ? 3 : i == 2 ? 2 : 0;
+          };
           r.key = "ps5_frame_gen_game";
-          r.toml = std::to_string(r.value);
+          r.toml = std::to_string(r.value == 1 ? 3 : r.value == 2 ? 2 : 0);
         }
         {
           SRow& r = choice("Performance overlay",
@@ -1412,12 +1438,14 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
           for (int s = 0; s < 4; ++s) {
             const std::string d = ::xps360::pads::Describe(s);
             pads += !d.empty() && d.find(", off") == std::string::npos;
-            who.push_back("Player " + std::to_string(s + 1) + ": " +
-                          (d.empty() ? std::string("no controller") : d));
+            who.push_back(TF("Player {}: {}", s + 1,
+                             d.empty() ? i18n::T(std::string("no controller")) : d));
           }
           const std::string help =
-              fmt::format("{} controller{} on. This Guide follows player {}'s.", pads,
-                          pads == 1 ? "" : "s", ::xps360::pads::GuidePlayer() + 1);
+              pads == 1 ? TF("1 controller on. This Guide follows player {}'s.",
+                             ::xps360::pads::GuidePlayer() + 1)
+                        : TF("{} controllers on. This Guide follows player {}'s.", pads,
+                             ::xps360::pads::GuidePlayer() + 1);
           SRow& r = choice("Controllers", help.c_str(), std::move(who), view);
           r.set = [](int i) { view = i; };
         }
@@ -1437,7 +1465,7 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
             xuids.push_back(x);
             if (here) cur = int(xuids.size()) - 1;
           }
-          const std::string label = "Player " + std::to_string(s + 1) + " profile";
+          const std::string label = TF("Player {} profile", s + 1);
           SRow& r = choice(label.c_str(),
                            "Signs this player in now (Nobody: out), kept for the next "
                            "games. Settings > Profile: Automatic.",
@@ -1526,11 +1554,11 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
     std::string help = "This game's trainer and its cheats.";
     std::string wrong_label;
     if (tr::LiveWrongVersion(&wrong_label, nullptr)) {
-      help = wrong_label + ": the trainer is for another version of this game.";
+      help = TF("{}: the trainer is for another version of this game.", wrong_label);
     } else if (st == tr::State::kRunning) {
       const size_t n = tr::LiveCheats().size();
-      help = fmt::format("{} cheat{} of {}, on or off right now.", n, n == 1 ? "" : "s",
-                         tr::LiveTrainerName());
+      help = n == 1 ? TF("1 cheat of {}, on or off right now.", tr::LiveTrainerName())
+                    : TF("{} cheats of {}, on or off right now.", n, tr::LiveTrainerName());
     }
     action("Trainers", help.c_str(), [this] {
       cat_ = kCatTrainers;
@@ -1555,9 +1583,9 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
       SRow& r = action(wrong_label.c_str(), wrong_help.c_str(), nullptr);
       r.enabled = false;
     } else if (st == tr::State::kRunning) {
-      const std::string help = "A cheat of " + tr::LiveTrainerName() +
-                               ": on or off right now. Save keeps it for the "
-                               "next start.";
+      const std::string help = TF("A cheat of {}: on or off right now. Save keeps it for "
+                                  "the next start.",
+                                  tr::LiveTrainerName());
       const auto cheats = tr::LiveCheats();
       for (size_t i = 0; i < cheats.size(); ++i) {
         SRow& r = choice(cheats[i].name.c_str(), help.c_str(), {"Off", "On"},
@@ -1859,6 +1887,13 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
   // The dashboard's text keyboard (metro_styles.inc DrawKeyboard) over the
   // game frosted as in the Guide; the game's title / description on top.
   void DrawKeyboard(Canvas& cv, float rw, bool fresh) {
+    // XPS360 lang: the keyboard keeps its own layout right to left.
+    struct MirrorBack {
+      Canvas& c;
+      bool was;
+      ~MirrorBack() { c.SetMirror(was); }
+    } mirror_back{cv, cv.mirror()};
+    cv.SetMirror(false);
     const float e =
         kb_phase_ == KbPhase::kOpen
             ? anim::Apply(anim::Ease::kExpoOut, float((now_ - kb_t0_) / kKbOpenS))
@@ -1886,9 +1921,9 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
                             Color::Hex(0x111112, 0.97f), Color::Hex(0x111112, 0.97f)};
     cv.Rect(px, py, pw, ph, panel, 6);
     // Header: the game's title, the count, its description (2 lines).
-    const std::string count = std::to_string(Utf8Chars(kb_text_)) + " / " +
-                              std::to_string(kb_max_) +
-                              (kb_caps_ ? "   \xC2\xB7   CAPITALS" : "");
+    const std::string count = kb_caps_ ? TF("{} / {}   \xC2\xB7   CAPITALS",
+                                            Utf8Chars(kb_text_), kb_max_)
+                                       : TF("{} / {}", Utf8Chars(kb_text_), kb_max_);
     const float cw = Canvas::Measure(Font::kSemilight, 17, count);
     cv.Text(Font::kSemilight, 22, px + 24, py + 34, Color::Hex(0xFFFFFF),
             kb_req_.title.empty() ? std::string("Keyboard") : kb_req_.title, 0,
@@ -2014,6 +2049,7 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
             bool under = false) {
     Canvas cv(list, float(height));
     const float rw = float(width) / cv.unit();  // reference width (1280 at 16:9)
+    cv.SetMirrorWidth(rw);  // XPS360 lang: right to left around the Guide's width
     if (under) {
       // XPS360 xbla: our own repaint: the game's last frame first, exact
       // (the blur kind with no spread: one texel, alpha ignored).
@@ -2112,6 +2148,10 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
       const int h12 = tmv.tm_hour % 12 == 0 ? 12 : tmv.tm_hour % 12;
       std::snprintf(buf, sizeof(buf), "%d:%02d %s", h12, tmv.tm_min,
                     tmv.tm_hour < 12 ? "AM" : "PM");
+      // XPS360 lang: other languages, a 24-hour clock.
+      if (i18n::Current() != i18n::kEnglish) {
+        std::snprintf(buf, sizeof(buf), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+      }
       cv.Text(Font::kSemilight, 19, px + pw - 8, 188, Color::Hex(0xDADADA), buf, 1.0f);
     }
     cv.Shadow(px, py + 6, pw, ph, 2, 16, Color::Hex(0x000000, 0.6f));
@@ -2182,20 +2222,18 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
         fact(y, "This session", Duration(session));
         if (details_.sessions > 0) {
           fact(y, "Time played",
-               Duration(details_.seconds + session) + "  (" +
-                   std::to_string(details_.sessions + 1) + " sessions)");
+               TF("{}  ({} sessions)", Duration(details_.seconds + session),
+                  details_.sessions + 1));
         }
         if (details_.unlocked > 0 && cvars::ps5_achievement_style == 1) {
           // XPS360 trophy: PS5-style trophies.
           const auto& t = details_.trophies;
           fact(y, "Trophies",
-               fmt::format("{} earned here  ({} gold, {} silver, {} bronze)",
-                           details_.unlocked, t.n[trophy::kGold],
-                           t.n[trophy::kSilver], t.n[trophy::kBronze]));
+               TF("{} earned here  ({} gold, {} silver, {} bronze)", details_.unlocked,
+                  t.n[trophy::kGold], t.n[trophy::kSilver], t.n[trophy::kBronze]));
         } else if (details_.unlocked > 0) {
           fact(y, "Achievements",
-               std::to_string(details_.unlocked) + " unlocked here, " +
-                   std::to_string(details_.score) + " G");
+               TF("{} unlocked here, {} G", details_.unlocked, details_.score));
         }
         {
           // XPS360 ui9: the signed-in players.
@@ -2694,7 +2732,7 @@ void SendTrophy(uint32_t title_id, uint32_t achievement_id, uint32_t gamerscore,
   const std::string sub = notify::kTrophyEarned;
   if (platinum) {
     message = std::string(notify::kTrophyGlyph) +
-              (game.empty() ? std::string("Platinum") : game + " Platinum");
+              (game.empty() ? i18n::T(std::string("Platinum")) : TF("{} Platinum", game));
     icon = notify::TrophyIcon(fmt::format("{:08X}_platinum", title_id), nullptr, 0,
                               trophy::kPlatinum);
   } else {

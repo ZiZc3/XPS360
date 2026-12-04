@@ -173,6 +173,7 @@ VulkanPresenter::~VulkanPresenter() {
   paint_context_.DestroySwapchainAndVulkanSurface();
 #if XE_PLATFORM_PS5
   Xps360FgRelease();  // XPS360 fgen
+  xps360_pq::NisRelease(vulkan_device_);  // XPS360 nis release
 #endif
 
   // Await completion of the usage of everything before destroying anything
@@ -1806,6 +1807,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
 #endif
 #if XE_PLATFORM_PS5
   // XPS360 pq: standard (bilinear) or FSR 1 upscaling.
+  xps360_pq::NisInit(vulkan_device_);  // XPS360 nis init (first NIS paint)
   xps360_pq::PaintConfig(guest_output_paint_config,
                          guest_output_properties.frontbuffer_width,
                          guest_output_properties.frontbuffer_height,
@@ -2027,7 +2029,9 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
         // Check if all the intermediate effects are supported by the
         // implementation.
         for (size_t i = 0; i + 1 < guest_output_flow.effect_count; ++i) {
-          if (paint_context_
+          if (guest_output_flow.effects[i] !=
+                  GuestOutputPaintEffect::kXps360Nis &&  // XPS360 nis compute
+              paint_context_
                   .guest_output_paint_pipelines[size_t(
                       guest_output_flow.effects[i])]
                   .intermediate_pipeline == VK_NULL_HANDLE) {
@@ -2093,6 +2097,32 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
         }
         for (size_t i = 0; i < guest_output_flow.effect_count; ++i) {
           bool is_final_effect = i + 1 >= guest_output_flow.effect_count;
+#if XE_PLATFORM_PS5
+          // XPS360 nis pass: NVScaler (compute) in place of a render pass,
+          // into this effect's intermediate image.
+          if (guest_output_flow.effects[i] ==
+              GuestOutputPaintEffect::kXps360Nis) {
+            uint32_t nis_in_w, nis_in_h;
+            guest_output_flow.GetEffectInputSize(i, nis_in_w, nis_in_h);
+            const GuestOutputImage& nis_dst =
+                *paint_context_.guest_output_intermediate_images[i];
+            xps360_pq::NisRecord(
+                vulkan_device_, draw_command_buffer,
+                i ? paint_context_.guest_output_intermediate_images[i - 1]
+                        ->view()
+                  : guest_output_image->view(),
+                nis_in_w, nis_in_h, nis_dst.image(), nis_dst.view(),
+                nis_dst.extent().width, nis_dst.extent().height,
+                current_paint_submission_index,
+                paint_context_.completion_timeline
+                    .UpdateAndGetCompletedSubmission(),
+                [this](uint64_t submission) {
+                  paint_context_.completion_timeline
+                      .AwaitSubmissionAndUpdateCompleted(submission);
+                });
+            continue;
+          }
+#endif
 
           int32_t effect_rect_x, effect_rect_y;
           std::pair<uint32_t, uint32_t> effect_rect_size =

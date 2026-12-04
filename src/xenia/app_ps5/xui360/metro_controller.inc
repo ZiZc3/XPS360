@@ -425,7 +425,10 @@ void MetroHome::DrawController(Canvas& cv, Page& p, float e) {
     cv.Text(Font::kSemilight, 18, 155, 180 + dy, Color::Hex(0xD0D0D0),
             "Button mapping for every game (a game can have its own)", 0, 760);
   } else {
-    const std::string tail = c.own ? "  \xC2\xB7  its own mapping" : "  \xC2\xB7  Default mapping";
+    // XPS360 lang: the mapping word in the app language (right to left its
+    // dot and spaces then sit next to the name).
+    const std::string tail =
+        TF("  \xC2\xB7  {}", i18n::T(c.own ? "its own mapping" : "Default mapping"));
     const float tw = Canvas::Measure(Font::kSemilight, 18, tail);
     const float nw = cv.Text(Font::kSemilight, 18, 155, 180 + dy, Color::Hex(0xD0D0D0),
                              c.title, 0, 760 - tw);
@@ -434,6 +437,10 @@ void MetroHome::DrawController(Canvas& cv, Page& p, float e) {
   const float pulse = 0.5f + 0.5f * float(std::sin(now_ * 5.0));
   const pm::Map def = pm::Default();
   const std::vector<CtrlSpot> spots = CtrlSpots(c.game >= 0);
+  // XPS360 lang: the pad is drawn as it is in the hand, right to left too
+  // (its callouts point at real buttons; Left / Right move as on the pad).
+  const bool mirrored = cv.mirror();
+  cv.SetMirror(false);
   // Lines first (under the pad's parts? no: over the body, under the pills).
   cv.SetTransform(Canvas::Xform{1, 1, 0, dy});
   DrawPadOutline(cv, kPadCx, kPadCy, c.live, c.focus < kBottomBase ? c.focus : -1, pulse);
@@ -508,7 +515,7 @@ void MetroHome::DrawController(Canvas& cv, Page& p, float e) {
       const float a = 0.55f + 0.45f * float(std::sin(now_ * 8.0));
       const int left = std::max(1, int(std::ceil(6.0 - (now_ - c.capture_t0))));
       cv.Text(Font::kSemibold, 15, s.x + s.w / 2, ty, Color::Hex(0xFFFFFF, a),
-              fmt::format("Press a button\xE2\x80\xA6 {}", left), 0.5f, s.w - 16);
+              TF("Press a button\xE2\x80\xA6 {}", left), 0.5f, s.w - 16);
       continue;
     }
     // The Xbox input (face buttons as their coloured letter) and the PS5
@@ -578,7 +585,7 @@ void MetroHome::DrawController(Canvas& cv, Page& p, float e) {
         break;
       case kBtnInvert:
         cv.Text(Font::kSemilight, 17, s.x + s.w / 2, ty, ink,
-                std::string("Invert Y: ") + InvertName(c.map.flags), 0.5f, s.w - 16);
+                TF("Invert Y: {}", i18n::T(InvertName(c.map.flags))), 0.5f, s.w - 16);
         break;
       case kBtnFeel:
         cv.Text(Font::kSemilight, 17, s.x + s.w / 2, ty, ink, "Rumble and triggers", 0.5f,
@@ -595,6 +602,7 @@ void MetroHome::DrawController(Canvas& cv, Page& p, float e) {
     }
   }
   cv.ResetTransform();
+  cv.SetMirror(mirrored);  // XPS360 lang
   cv.SetOpacity(1.0f);
 }
 

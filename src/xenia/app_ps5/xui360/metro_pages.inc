@@ -277,10 +277,20 @@ const GoCatInfo kGoCats[kGoCount] = {
 };
 // XPS360 gocat: a "Default" choice's help line - what it follows and that
 // setting's value now ("follows Settings > Display (SMAA)").
+// XPS360 lang: U+2061 (drawn as nothing): a translated "follows" line.
+constexpr char kFollows[] = "\xE2\x81\xA1";
+bool IsFollowsHelp(const std::string& s) {
+  return s.compare(0, 8, "follows ") == 0 || s.compare(0, 3, kFollows) == 0;
+}
 std::string FollowsHelp(const std::string& where, const std::string& value) {
-  if (value.empty()) return "follows " + where;
-  if (value.find('(') != std::string::npos) return "follows " + where + ": " + value;
-  return "follows " + where + " (" + value + ")";
+  // XPS360 lang: patterns, the parts in the app language; kFollows in front
+  // (drawn as nothing) tells the help panel it is a "follows" line.
+  const char* tag = i18n::Current() == i18n::kEnglish ? "" : kFollows;
+  if (value.empty()) return tag + TF("follows {}", i18n::T(where));
+  if (value.find('(') != std::string::npos) {
+    return tag + TF("follows {}: {}", i18n::T(where), i18n::T(value));
+  }
+  return tag + TF("follows {} ({})", i18n::T(where), i18n::T(value));
 }
 const char* PageName(int kind) {
   if (kind == kGoCatPage) return "Game Options category";  // XPS360 gocat
@@ -467,20 +477,27 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             if (pr.on) ++on;
           }
           const bool known = !patches.empty() && patches.front().seen_hash != 0;
-          auto n_of = [](size_t n, const char* one, const char* many) {
-            return std::to_string(n) + " " + (n == 1 ? one : many);
-          };
-          std::string patch_help = "Cheats, Updates, DLC and ";
+          // XPS360 lang: whole sentences as patterns.
+          std::string patch_help;
           if (patches.empty()) {
-            patch_help += "no patches for this disc";
+            patch_help = TF("Cheats, Updates, DLC and no patches for this disc");
           } else if (!known) {
-            patch_help += n_of(patches.size(), "patch", "patches") +
-                          " (its version shows after the first start)";
+            patch_help = patches.size() == 1
+                             ? TF("Cheats, Updates, DLC and 1 patch (its version shows "
+                                  "after the first start)")
+                             : TF("Cheats, Updates, DLC and {} patches (its version "
+                                  "shows after the first start)",
+                                  patches.size());
           } else {
-            patch_help += n_of(patches.size(), "patch", "patches") + " for this disc, " +
-                          std::to_string(on) + " on";
+            patch_help = patches.size() == 1
+                             ? TF("Cheats, Updates, DLC and 1 patch for this disc, {} on", on)
+                             : TF("Cheats, Updates, DLC and {} patches for this disc, {} on",
+                                  patches.size(), on);
           }
-          if (fixes) patch_help += ", " + n_of(fixes, "built-in fix", "built-in fixes");
+          if (fixes) {
+            patch_help = fixes == 1 ? TF("{}, 1 built-in fix", patch_help)
+                                    : TF("{}, {} built-in fixes", patch_help, fixes);
+          }
           const options::CacheSize cs = options::GameCacheSize(g);
           // XPS360 sm: the game's saves first.
           uint64_t save_bytes = 0;
@@ -490,13 +507,15 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
           const std::string sub[kGoCount] = {
               "Resolution, anti-aliasing, sharpening, brightness, upscaling",
               "The performance overlay",
-              std::string("Button mapping: ") + (own_map ? "this game's own" : "Default"),
+              own_map ? TF("Button mapping: this game's own") : TF("Button mapping: Default"),
               "Language, region and country",
               patch_help,
-              (save_bytes ? "Saves " + saves::SizeText(save_bytes) + ", shader cache "
-                          : std::string("Shader cache ")) +
-                  options::SizeText(cs.shader_bytes) + ", CPU code " +
-                  options::SizeText(cs.cpu_bytes)};
+              save_bytes ? TF("Saves {}, shader cache {}, CPU code {}",
+                              saves::SizeText(save_bytes), options::SizeText(cs.shader_bytes),
+                              options::SizeText(cs.cpu_bytes))
+                         : TF("Shader cache {}, CPU code {}",
+                              options::SizeText(cs.shader_bytes),
+                              options::SizeText(cs.cpu_bytes))};
           for (int c = 0; c < kGoCount; ++c) {
             Row r;
             r.kind = Row::kAction;
@@ -559,24 +578,39 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
           PictureRows(rows, file);
         }
         if (cat == kGoPerformance) {
-          if (options::FrameGenAllowed()) {  // XPS360 fgoff: parked, hidden
-            // XPS360 fgen: ps5_frame_gen_game in the game's own toml.
+          {
+            // XPS360 lsfg (was fgen, parked): ps5_frame_gen_game in the
+            // game's own toml: -1 Default, 0 Off, 3 AMD FSR 3, 2 Lossless
+            // Scaling (1, MihawkGen's "on", shows as Default).
             const int v = options::SettingIntIn(file, "ps5_frame_gen_game", -1);
+            const bool dll = options::LosslessDllInstalled();
             Row r;
             r.kind = Row::kChoice;
             r.label = "Frame generation";
-            r.choices = {"Default", "Off", "On"};
-            r.choice = v < 0 ? 0 : v == 0 ? 1 : 2;
-            r.help = "Shows a game that runs at a steady 30 fps at 60: a frame "
-                     "made by MihawkGen between each two. Idle at 60 fps. Small "
-                     "smears can show around the HUD and fast motion. Used the "
-                     "next time the game starts.";
-            r.choice_help = {FollowsHelp("the setting for every game",
-                                         options::FrameGenForAllGames() ? "On" : "Off"),
-                             "Never for this game", "On when the game runs at 30"};
+            r.choices = {"Default", "Off", "AMD FSR 3", "Lossless Scaling"};
+            r.choice = v == 0 ? 1 : v == 3 ? 2 : v == 2 ? 3 : 0;
+            r.help = "Doubles the pictures on screen: a frame made between "
+                     "each two. A 30 fps game shows 60; on a 120 Hz TV a 60 "
+                     "fps game shows 120. It costs GPU time. Used the next "
+                     "time the game starts.";
+            r.choice_help = {
+                FollowsHelp("Settings > Display",
+                            options::FrameGenChoiceName(
+                                options::FrameGenChoiceForAllGames())),
+                "Never for this game",
+                "AMD FSR 3 frame interpolation; works with no extra files",
+                dll ? "Uses your own Lossless.dll from the Lossless Scaling "
+                      "Steam app (found in /data/xps360/lossless)"
+                    : "Lossless.dll not found: copy your own from the Lossless "
+                      "Scaling Steam app to /data/xps360/lossless/ - until "
+                      "then frame generation stays off"};
             r.act = [file](Row& row) {
               std::thread([file, c = row.choice] {
-                const int value = c == 0 ? -1 : c == 1 ? 0 : 1;
+                const int value = c == 0   ? -1
+                                  : c == 1 ? 0
+                                  : options::FrameGenGameValue(
+                                        c == 2 ? options::kFrameGenFsr3
+                                               : options::kFrameGenLossless);
                 options::SetSettingIn(file, "ps5_frame_gen_game",
                                       std::to_string(value));
               }).detach();
@@ -659,14 +693,13 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
                 : f.disc > 0           ? "On"
                 : f.disc == 0          ? "On for that disc"
                                        : "Not this disc",
-                fmt::format("{}. {}{}", what,
-                            f.disc > 0    ? "Seen on this disc in its last session."
-                            : f.disc == 0 ? "Turns on by itself if this is that disc "
-                                            "(the game has not been played yet)."
-                                          : fmt::format("This disc's code ({:016X}) is "
-                                                        "another version.",
-                                                        f.seen_hash),
-                            on ? " A patch you set below wins over it." : "")));
+                TF("{}. {}{}", what,
+                   f.disc > 0    ? i18n::T("Seen on this disc in its last session.")
+                   : f.disc == 0 ? i18n::T("Turns on by itself if this is that disc "
+                                           "(the game has not been played yet).")
+                                 : TF("This disc's code ({:016X}) is another version.",
+                                      f.seen_hash),
+                   on ? i18n::T(" A patch you set below wins over it.") : "")));
           }
           // XPS360 gpatch: the community patches (xenia-canary/game-patches)
           // for this disc's version, off until turned on; the choice goes
@@ -688,13 +721,13 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
                                 "for this disc are listed."));
           }
           for (const auto& pr : patches) {
-            std::string help = pr.description.empty() ? std::string("No description.")
+            std::string help = pr.description.empty() ? i18n::T(std::string("No description."))
                                                       : pr.description;
             if (!help.empty() && help.back() != '.' && help.back() != '!' &&
                 help.back() != '?' && help.back() != ')') {
               help += '.';
             }
-            if (!pr.author.empty()) help += "  By " + pr.author + ".";
+            if (!pr.author.empty()) help += TF("  By {}.", pr.author);
             if (pr.other) continue;  // XPS360 go2: never listed
             // XPS360 res / tpack: resolution / extended-EDRAM patches are
             // never applied and never listed (ListPatches leaves them out).
@@ -703,11 +736,11 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             r.kind = Row::kToggle;
             r.label = pr.name;
             r.on = pr.on;
-            r.help = help;
-            if (pr.builtin && !pr.user) r.help += "  Built-in fix: on by default.";
-            else if (pr.user) r.help += "  Set in your patch file.";
-            else r.help += "  Off unless you turn it on.";
-            r.help += "  Used the next time the game starts.";
+            r.help = TF("{}{}{}", help,
+                        i18n::T(pr.builtin && !pr.user ? "  Built-in fix: on by default."
+                                : pr.user              ? "  Set in your patch file."
+                                                       : "  Off unless you turn it on."),
+                        i18n::T("  Used the next time the game starts."));
             const Game gc = g;
             r.act = [this, gc, pr](Row& row) {
               std::thread([this, gc, pr, on = row.on] {
@@ -745,8 +778,9 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             r.kind = Row::kAction;
             r.label = "Saved games";
             r.icon = icons::kFolder;
-            r.value = n ? fmt::format("{} {}, {}", n, n == 1 ? "save" : "saves",
-                                      saves::SizeText(bytes))
+            // XPS360 lang: the count in the app language ("1 save" / "{} saves").
+            r.value = n ? TF("{}, {}", n == 1 ? i18n::T(std::string("1 save")) : TF("{} saves", n),
+                             saves::SizeText(bytes))
                         : std::string("None yet");
             r.help = "This game's saves on the console, as on the Xbox 360's Memory "
                      "screen: copy one to a USB drive, back it up, restore a backup or "
@@ -795,9 +829,10 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             const std::string drive =
                 launcher::DriveName(g.external ? g.key : std::string(launcher::kGames), &root);
             rows.push_back(info("Location", g.missing ? "Drive not connected" : drive,
-                                (g.external ? g.key : "/data/xps360/" + g.key) +
-                                    (g.container ? "  (game package; its .data folder beside it)"
-                                                 : "")));
+                                TF("{}{}", g.external ? g.key : "/data/xps360/" + g.key,
+                                   g.container
+                                       ? i18n::T("  (game package; its .data folder beside it)")
+                                       : "")));
             Row r;
             r.kind = Row::kAction;
             r.label = "Remove from library";
@@ -807,7 +842,7 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             rows.push_back(std::move(r));
           }
         }
-        post(std::move(rows), std::string("Game Options  \xC2\xB7  ") + kGoCats[cat].name);
+        post(std::move(rows), TF("Game Options  \xC2\xB7  {}", i18n::T(kGoCats[cat].name)));
       }).detach();
       return;
     }
@@ -851,8 +886,7 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             r.tall = true;
             r.label = g.Name();
             r.sub = plat ? "Platinum trophy  \xC2\xB7  every trophy earned"
-                         : fmt::format("Platinum trophy  \xC2\xB7  earn all {} trophies",
-                                       ga.total);
+                         : TF("Platinum trophy  \xC2\xB7  earn all {} trophies", ga.total);
             r.value = "Platinum";
             r.trophy = trophy::kPlatinum;
             r.tier_pic = true;
@@ -875,8 +909,15 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             std::time_t tt = std::time_t(a.when);
             std::tm tmv{};
             localtime_r(&tt, &tmv);
-            std::strftime(buf, sizeof(buf), "Unlocked %d %b %Y", &tmv);
-            r.sub = r.sub.empty() ? buf : r.sub + "   ·   " + buf;
+            // XPS360 lang: English as before; other languages a numeric date.
+            if (i18n::Current() == i18n::kEnglish) {
+              std::strftime(buf, sizeof(buf), "Unlocked %d %b %Y", &tmv);
+            } else {
+              char day[24];
+              std::strftime(day, sizeof(day), "%Y-%m-%d", &tmv);
+              std::snprintf(buf, sizeof(buf), "%s", TF("Unlocked {}", day).c_str());
+            }
+            r.sub = r.sub.empty() ? std::string(buf) : TF("{}   ·   {}", r.sub, buf);
           }
           r.value = fmt::format("{}G", a.gamerscore);
           if (trophies) {  // XPS360 trophy
@@ -917,12 +958,11 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
         }
         post(std::move(rows),
              trophies && (ga.known || ga.unlocked)  // XPS360 trophy
-                 ? fmt::format("Trophies  \xC2\xB7  {} of {} earned  \xC2\xB7  {} %",
-                               ga.unlocked, ga.total,
-                               ga.total ? ga.unlocked * 100 / ga.total : 0)
+                 ? TF("Trophies  \xC2\xB7  {} of {} earned  \xC2\xB7  {} %",
+                      ga.unlocked, ga.total, ga.total ? ga.unlocked * 100 / ga.total : 0)
              : ga.known || ga.unlocked
-                 ? fmt::format("{} of {} unlocked,  G {} of {}", ga.unlocked, ga.total,
-                               ga.score_unlocked, ga.score_total)
+                 ? TF("{} of {} unlocked,  G {} of {}", ga.unlocked, ga.total,
+                      ga.score_unlocked, ga.score_total)
                  : std::string("Achievements"));
         std::lock_guard<std::mutex> lock(page_mutex_);
         for (auto& pi : icons) page_icons_.push_back(std::move(pi));
@@ -936,10 +976,9 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
         // XPS360 uifix1: free space of the console and each connected drive.
         rows.push_back(header("Free space"));
         for (const freespace::Drive& d : freespace::Drives()) {
-          rows.push_back(info(d.name, freespace::Text(d.free) + " free",
-                              d.total > 0 ? freespace::Text(d.free) + " free of " +
-                                                freespace::Text(d.total) + " (" + d.path +
-                                                ")."
+          rows.push_back(info(d.name, TF("{} free", freespace::Text(d.free)),
+                              d.total > 0 ? TF("{} free of {} ({}).", freespace::Text(d.free),
+                                               freespace::Text(d.total), d.path)
                                           : d.path));
         }
         // XPS360 sm: the save manager (every game's saves).
@@ -956,10 +995,10 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
           r.kind = Row::kAction;
           r.label = "Saved games";
           r.icon = icons::kFolder;
-          r.value = games ? fmt::format("{} {}, {}", games, games == 1 ? "game" : "games",
-                                        saves::SizeText(bytes))
-                          : std::string("None yet");
-          r.help = fmt::format(
+          r.value = games == 1 ? TF("1 game, {}", saves::SizeText(bytes))
+                    : games    ? TF("{} games, {}", games, saves::SizeText(bytes))
+                               : std::string("None yet");
+          r.help = TF(
               "Every game's saves ({} in all), as on the Xbox 360's Memory screen: "
               "copy them to a USB drive, back them up, restore a backup or delete "
               "them (always asked first).",
@@ -1131,6 +1170,50 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
           }).detach();
         };
         rows.push_back(std::move(o));
+      }
+      {
+        // XPS360 lsfg: frame generation for all games (ps5_frame_gen +
+        // ps5_frame_gen_method). Off by default.
+        const bool dll = options::LosslessDllInstalled();
+        Row g;
+        g.kind = Row::kChoice;
+        g.label = "Frame generation";
+        g.choices = {"Off", "AMD FSR 3", "Lossless Scaling"};
+        g.choice = options::FrameGenChoiceForAllGames();
+        g.help = "Doubles the pictures on screen: a frame made between each "
+                 "two. A 30 fps game shows 60; on a 120 Hz TV a 60 fps game "
+                 "shows 120. It costs GPU time. A game's own choice (Game "
+                 "Options, or the Guide) wins. Used the next time a game "
+                 "starts.";
+        g.choice_help = {
+            "No generated frames",
+            "AMD FSR 3 frame interpolation; works with no extra files",
+            dll ? "Uses your own Lossless.dll from the Lossless Scaling Steam "
+                  "app (found in /data/xps360/lossless)"
+                : "Lossless.dll not found: copy your own from the Lossless "
+                  "Scaling Steam app to /data/xps360/lossless/ - until then "
+                  "frame generation stays off"};
+        g.act = [](Row& row) { options::SetFrameGenForAllGames(row.choice); };
+        rows.push_back(std::move(g));
+      }
+      {
+        // XPS360 120hz (v1.1): 120 Hz output (app_ps5/vclock_ps5.cc). The
+        // dashboard itself stays at 60 Hz; the game's start asks the TV.
+        // XPS360 fg120: also for frame generation (same cvar).
+        const char* tv = xps360_tv_120hz_answer > 0
+                             ? " Your TV reports 120 Hz."
+                             : xps360_tv_120hz_answer == -2
+                                   ? ""
+                                   : " Your TV does not report 120 Hz: games "
+                                     "stay at 60 Hz.";
+        rows.push_back(toggle(
+            "120 Hz for FPS patches and frame generation",
+            &cvars::ps5_120hz_fps_patches, "ps5_120hz_fps_patches",
+            TF("{}{}", i18n::T("A game with an unlocked-FPS patch on (Game "
+                               "Options > Patches) or with frame generation on "
+                               "switches the TV to 120 Hz when the TV takes it."),
+               i18n::T(tv))
+                .c_str()));
       }
       Row q;
       q.kind = Row::kChoice;
@@ -2013,16 +2096,17 @@ void MetroHome::DrawPage(Canvas& cv, Page& p, float e) {  // NOLINT
     if (r.kind == Row::kChoice && r.choice >= 0 && r.choice < int(r.choice_help.size()) &&
         r.choice < int(r.choices.size()) && !r.choice_help[r.choice].empty()) {
       const std::string& ch = r.choice_help[r.choice];
-      if (ch.compare(0, 8, "follows ") == 0) {
+      if (IsFollowsHelp(ch)) {
         // XPS360 gocat: "Default follows Settings > Display (SMAA)" - the
         // value it follows small and dim, never in the row's value.
         const int n = cv.TextWrapped(Font::kSemilight, 15, 893, hy, 21, 300, 3,
                                      Color::Hex(0xFFFFFF, 0.6f),
-                                     r.choices[r.choice] + " " + ch);
+                                     TF("{} {}", i18n::T(r.choices[r.choice]), ch));
         hy += 21.0f * n + 12;
       } else {
         const int n = cv.TextWrapped(Font::kSemibold, 17, 893, hy, 25, 300, 3,
-                                     Color::Hex(0xFFFFFF), r.choices[r.choice] + " - " + ch);
+                                     Color::Hex(0xFFFFFF),
+                                     TF("{} - {}", i18n::T(r.choices[r.choice]), i18n::T(ch)));
         hy += 25.0f * n + 12;
       }
     }

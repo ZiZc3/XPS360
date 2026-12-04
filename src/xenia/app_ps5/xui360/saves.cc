@@ -7,6 +7,7 @@
  */
 
 #include "xenia/app_ps5/xui360/saves.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -36,6 +37,8 @@
 #endif
 
 namespace xps360::xui::saves {
+
+using i18n::TF;  // XPS360 lang
 
 namespace {
 
@@ -359,8 +362,8 @@ bool Room(const std::string& path, uint64_t need, std::string* report) {
 #ifndef XPS360_SAVES_HOST_TEST
   const int64_t free = freespace::FreeBytes(path);
   if (free >= 0 && uint64_t(free) < need + kSpare) {
-    *report = "Not enough free space: " + SizeText(need) + " needed, " +
-              SizeText(uint64_t(free)) + " free.";
+    *report = TF("Not enough free space: {} needed, {} free.", SizeText(need),
+                 SizeText(uint64_t(free)));
     return false;
   }
 #else
@@ -377,20 +380,19 @@ bool CopySave(const Save& s, const std::string& root, std::string* report) {
   const std::string dst = base + "/" + kSaveType + "/" + s.name;
   const std::string hdir = base + "/Headers/" + kSaveType;
   if (!MakeDirs(base + "/" + kSaveType) || !CopyTree(s.path, dst)) {
-    *report = "Could not write " + dst + " (" + std::strerror(errno) + ").";
+    *report = TF("Could not write {} ({}).", dst, std::strerror(errno));
     return false;
   }
   if (!s.header.empty() &&
       (!MakeDirs(hdir) || !CopyFile(s.header, hdir + "/" + s.name + ".header"))) {
-    *report = "Could not write the save's header in " + hdir + ".";
+    *report = TF("Could not write the save's header in {}.", hdir);
     return false;
   }
   Tree a, b;
   Walk(s.path, &a);
   Walk(dst, &b);
   if (a.bytes != b.bytes || a.files != b.files) {
-    *report = "The copy is not complete (" + SizeText(b.bytes) + " of " +
-              SizeText(a.bytes) + ").";
+    *report = TF("The copy is not complete ({} of {}).", SizeText(b.bytes), SizeText(a.bytes));
     return false;
   }
   return true;
@@ -416,7 +418,7 @@ std::string XuidText(uint64_t xuid) {
 std::string SizeText(uint64_t bytes) {
   char b[32];
   if (bytes < 1024) {
-    std::snprintf(b, sizeof(b), "%llu bytes", static_cast<unsigned long long>(bytes));
+    return TF("{} bytes", static_cast<unsigned long long>(bytes));
   } else if (bytes < (1ull << 20)) {
     std::snprintf(b, sizeof(b), "%.0f KB", double(bytes) / 1024.0);
   } else if (bytes < (1ull << 30)) {
@@ -433,6 +435,11 @@ std::string DateText(int64_t when) {
   std::tm tmv{};
   localtime_r(&t, &tmv);
   char b[48];
+  // XPS360 lang: English as before; other languages a numeric date.
+  if (i18n::Current() != i18n::kEnglish) {
+    std::strftime(b, sizeof(b), "%Y-%m-%d, %H:%M", &tmv);
+    return b;
+  }
   std::strftime(b, sizeof(b), "%d %b %Y, %H:%M", &tmv);
   return b[0] == '0' ? std::string(b + 1) : std::string(b);
 }
@@ -445,6 +452,10 @@ std::string StampText(const std::string& stamp) {
   static const char* const kMon[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   char b[48];
+  if (i18n::Current() != i18n::kEnglish) {  // XPS360 lang: numeric
+    std::snprintf(b, sizeof(b), "%04d-%02d-%02d, %02d:%02d", y, mo, d, h, mi);
+    return b;
+  }
   std::snprintf(b, sizeof(b), "%d %s %d, %02d:%02d", d, kMon[std::clamp(mo, 1, 12) - 1], y, h,
                 mi);
   return b;
@@ -580,7 +591,7 @@ bool Backup(const Save& s, std::string* report) {
     return false;
   }
   if (!MakeDirs(r.backups)) {
-    *report = "Could not make " + r.backups + ".";
+    *report = TF("Could not make {}.", r.backups);
     return false;
   }
   if (!Room(r.backups, s.bytes, report)) return false;
@@ -591,7 +602,7 @@ bool Backup(const Save& s, std::string* report) {
     SLOG("backup of %s FAILED: %s", s.path.c_str(), report->c_str());
     return false;
   }
-  *report = s.Shown() + " (" + SizeText(s.bytes) + ") is backed up in " + root + ".";
+  *report = TF("{} ({}) is backed up in {}.", s.Shown(), SizeText(s.bytes), root);
   SLOG("backup %s -> %s (%llu bytes)", s.path.c_str(), root.c_str(),
        static_cast<unsigned long long>(s.bytes));
   return true;
@@ -604,14 +615,14 @@ bool CopyTo(const Save& s, const std::string& drive, std::string* report) {
     return false;
   }
   if (!IsDir(drive)) {
-    *report = "The drive " + drive + " is not connected.";
+    *report = TF("The drive {} is not connected.", drive);
     return false;
   }
   if (!Room(drive, s.bytes, report)) return false;
   const std::string dir = drive + "/XPS360/save-backups";
   if (!MakeDirs(dir)) {
-    *report = "Could not write to " + drive + " (" + std::strerror(errno) +
-              "). Is the drive read-only?";
+    *report = TF("Could not write to {} ({}). Is the drive read-only?", drive,
+                 std::strerror(errno));
     return false;
   }
   const std::string root = dir + "/" + NewStamp(dir);
@@ -620,7 +631,7 @@ bool CopyTo(const Save& s, const std::string& drive, std::string* report) {
     SLOG("copy of %s to %s FAILED: %s", s.path.c_str(), drive.c_str(), report->c_str());
     return false;
   }
-  *report = s.Shown() + " (" + SizeText(s.bytes) + ") is copied to " + root + ".";
+  *report = TF("{} ({}) is copied to {}.", s.Shown(), SizeText(s.bytes), root);
   SLOG("copy %s -> %s", s.path.c_str(), root.c_str());
   return true;
 }
@@ -637,7 +648,7 @@ bool Restore(const Save& b, std::string* report) {
   const std::string dst = base + "/" + kSaveType + "/" + b.name;
   const std::string fresh = tmp + "/" + b.name + ".new", old = tmp + "/" + b.name + ".old";
   if (!MakeDirs(tmp) || !MakeDirs(base + "/" + kSaveType)) {
-    *report = "Could not write to " + base + ".";
+    *report = TF("Could not write to {}.", base);
     return false;
   }
   if (!Room(r.content, b.bytes, report)) return false;
@@ -649,8 +660,9 @@ bool Restore(const Save& b, std::string* report) {
       got.files != want.files) {
     RemoveTree(fresh);
     rmdir(tmp.c_str());
-    *report = "The backup could not be copied back (" + std::string(std::strerror(errno)) +
-              "). The save on the console is unchanged.";
+    *report = TF("The backup could not be copied back ({}). The save on the console is "
+                 "unchanged.",
+                 std::strerror(errno));
     SLOG("restore %s FAILED (copy)", b.path.c_str());
     return false;
   }
@@ -675,8 +687,11 @@ bool Restore(const Save& b, std::string* report) {
     const std::string h = hdir + "/" + b.name + ".header";
     if (MakeDirs(hdir) && CopyFile(b.header, h + ".new")) std::rename((h + ".new").c_str(), h.c_str());
   }
-  *report = b.Shown() + " from the backup of " + StampText(b.stamp) + " is back on the console" +
-            (had ? " (the save that was there is replaced)." : ".");
+  *report = had ? TF("{} from the backup of {} is back on the console (the save that was "
+                     "there is replaced).",
+                     b.Shown(), StampText(b.stamp))
+                : TF("{} from the backup of {} is back on the console.", b.Shown(),
+                     StampText(b.stamp));
   SLOG("restore %s -> %s (%s)", b.path.c_str(), dst.c_str(), had ? "replaced" : "new");
   return true;
 }
@@ -690,7 +705,7 @@ bool Delete(const Save& s, std::string* report) {
   }
   const bool ok = RemoveTree(s.path);
   if (!s.header.empty() && Under(s.header, r.content)) std::remove(s.header.c_str());
-  *report = ok ? s.Shown() + " is deleted." : "The save could not be deleted completely.";
+  *report = ok ? TF("{} is deleted.", s.Shown()) : "The save could not be deleted completely.";
   SLOG("delete %s (%s)", s.path.c_str(), ok ? "ok" : "FAILED");
   return ok;
 }
@@ -708,7 +723,7 @@ bool DeleteBackup(const Save& b, std::string* report) {
     PruneUp(b.header.substr(0, b.header.find_last_of('/')), r.backups);
   }
   PruneUp(b.path.substr(0, b.path.find_last_of('/')), r.backups);
-  *report = ok ? "The backup of " + StampText(b.stamp) + " is deleted."
+  *report = ok ? TF("The backup of {} is deleted.", StampText(b.stamp))
                : "The backup could not be deleted completely.";
   SLOG("delete backup %s (%s)", b.path.c_str(), ok ? "ok" : "FAILED");
   return ok;

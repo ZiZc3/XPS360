@@ -129,6 +129,9 @@ DECLARE_bool(writable_code_segments);  // XPS360 trainer (cpu/xex_module.cc)
 DECLARE_bool(ps5_120hz_fps_patches);
 DECLARE_string(ps5_game_patches);  // XPS360 gpatch (patcher/patch_db.cc)
 extern "C" int xps360_want_120hz;
+namespace xe::ui::vulkan {
+int32_t Xps360FrameGenMethod();  // XPS360 fg120 (ui/vulkan/xps360_fgen.inc)
+}
 // XPS360 cc-a: per-game settings files by title id (off: config/ not read).
 DEFINE_bool(ps5_game_settings_files, false,
             "XPS360 cc-a: also read /data/xps360/config/<TITLEID>.toml (flat "
@@ -1686,7 +1689,9 @@ int main(int argc, char** argv) {
   const double xps360_main_ms = xps360::timeline::NowMs();  // XPS360 5y
   sceSystemServiceHideSplashScreen();
   for (const char* d : {"/data/xps360", "/data/xps360/content",
-                        "/data/xps360/cache", "/data/xps360/games"}) {
+                        "/data/xps360/cache", "/data/xps360/games",
+                        // Where the user puts their own Lossless.dll.
+                        "/data/xps360/lossless"}) {
     mkdir(d, 0777);
   }
 
@@ -2032,7 +2037,12 @@ int main(int argc, char** argv) {
     //  - ps5_120hz_fps_patches (on): a game whose own toml turns on a game
     //    patch that raises its frame rate ("Unlock FPS", "60 FPS", "FPS
     //    Uncap", "120 FPS"...), as XPSemu's "refresh: 120" mods.
+    //  - XPS360 fg120 (same setting): frame generation on for this game
+    //    (Lossless Scaling / FSR 3), as XPSemu's framegen= mods: a 60 fps
+    //    game has room for a generated picture only at 120 Hz (120 shown);
+    //    a 30 fps game is shown at 60, each picture held 2 vblanks.
     // The TV decides last: no 120 Hz on it = 59.94 Hz as always.
+    const int32_t fg_method = xe::ui::vulkan::Xps360FrameGenMethod();
     std::string fps_patches;
     {
       const std::string text = cvars::ps5_game_patches;
@@ -2076,12 +2086,28 @@ int main(int argc, char** argv) {
       XELOGI("XPS360 120hz: unlocked-FPS patch on for this game ({}): asking "
              "for 120 Hz output (the game's vblank stays at 60 Hz)",
              fps_patches);
+    } else if (cvars::ps5_120hz_fps_patches && fg_method >= 0 &&
+               cvars::ps5_trainer) {
+      // XPS360 fg120: the trainer rule of the FPS patches (GTA IV above).
+      XELOGI("XPS360 fg120: frame generation on, but the trainer is on for "
+             "this game: 59.94 Hz output (trainer + 120 Hz crashed GTA IV)");
+    } else if (cvars::ps5_120hz_fps_patches && fg_method >= 0) {
+      // XPS360 fg120: 1, not 2 - the governor keeps its even-cadence hold
+      // for the moments frame generation is idle (Guide, uneven frames).
+      xps360_want_120hz = 1;
+      XELOGI("XPS360 fg120: frame generation on for this game (method {}): "
+             "asking for 120 Hz output (the game's vblank stays at 60 Hz)",
+             fg_method);
     } else {
       XELOGI("XPS360 120hz: 59.94 Hz output for this start ({})",
              !fps_patches.empty()
                  ? "FPS patch " + fps_patches +
                        " on, but ps5_120hz_fps_patches is off"
-                 : std::string("no unlocked-FPS patch on"));
+             : fg_method >= 0
+                 ? std::string("frame generation on, but "
+                               "ps5_120hz_fps_patches is off")
+                 : std::string("no unlocked-FPS patch or frame generation "
+                               "on"));
     }
   }
 

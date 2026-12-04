@@ -65,9 +65,8 @@ void MetroHome::Ui9Tick() {
   const int pm = ui9_install_permille_.load();
   if (pm >= 0 && popup_ && popup_->title == "Installing" && !popup_->closing) {
     const uint64_t done = ui9_install_done_.load(), total = ui9_install_total_.load();
-    popup_->text = ui9_install_name_ +
-                   fmt::format("   ·   {} %   ({} of {})", pm / 10, content::SizeText(done),
-                               content::SizeText(total));
+    popup_->text = TF("{}   ·   {} %   ({} of {})", ui9_install_name_, pm / 10,
+                      content::SizeText(done), content::SizeText(total));
   }
 }
 
@@ -146,7 +145,7 @@ void MetroHome::BuildContentPage(uint32_t id, int game) {
       std::vector<std::string> files = {""};
       for (const auto* it : tus) {
         r.choices.push_back(it->info.ok && it->info.version
-                                ? "Version " + content::VersionText(it->info.version)
+                                ? TF("Version {}", content::VersionText(it->info.version))
                                 : it->file);
         r.choice_help.push_back(it->info.display_name + " (" + it->file + ")");
         files.push_back(it->file);
@@ -155,7 +154,7 @@ void MetroHome::BuildContentPage(uint32_t id, int game) {
       r.help = "Only one update is used at a time. Built-in fixes and patches "
                "are made for one exact version of a game's code: with another "
                "update some may stop applying. Used the next time the game starts.";
-      if (!disc_version.empty()) r.help += " Your disc: version " + disc_version + ".";
+      if (!disc_version.empty()) r.help = TF("{} Your disc: version {}.", i18n::T(r.help), disc_version);
       r.act = [this, tid, files](Row& row) {
         const std::string file = files[std::clamp(row.choice, 0, int(files.size()) - 1)];
         LatestWrite([this, tid, file] {
@@ -188,20 +187,22 @@ void MetroHome::BuildContentPage(uint32_t id, int game) {
       r.kind = Row::kAction;
       r.tall = true;
       r.label = it->info.display_name;
-      r.sub = (it->info.version ? "Version " + content::VersionText(it->info.version) : it->file) +
-              (it->info.base_version
-                   ? "   ·   for disc version " + content::VersionText(it->info.base_version)
-                   : std::string()) +
-              "   ·   " + content::SizeText(it->bytes);
+      r.sub = TF("{}{}   ·   {}",
+                 it->info.version ? TF("Version {}", content::VersionText(it->info.version))
+                                  : it->file,
+                 it->info.base_version
+                     ? TF("   ·   for disc version {}", content::VersionText(it->info.base_version))
+                     : std::string(),
+                 content::SizeText(it->bytes));
       r.value = it->enabled ? "In use" : "Off";
       r.dim = !it->enabled;
       r.icon = icons::kArrowDownload;
-      r.help = "File: " + it->file + ". Cross: use it, or delete it.";
+      r.help = TF("File: {}. Cross: use it, or delete it.", it->file);
       if (it->enabled && !last.update.empty()) {
-        r.help += " Last time the game started, this update was " + last.update + ".";
+        r.help = TF("{} Last time the game started, this update was {}.", r.help, last.update);
       }
       if (it->enabled && !last.module_hash.empty()) {
-        r.help += " Game code then: " + last.module_hash + ".";
+        r.help = TF("{} Game code then: {}.", r.help, last.module_hash);
       }
       const content::Installed copy = *it;
       r.act = [this, tid, copy](Row&) { ContentItemMenu(tid, copy); };
@@ -218,11 +219,11 @@ void MetroHome::BuildContentPage(uint32_t id, int game) {
       r.kind = Row::kToggle;
       r.label = it.info.display_name;
       r.on = it.enabled;
-      r.help = std::string(it.info.ok ? it.info.magic + " package" : "Extracted package") +
-               ", " + content::SizeText(it.bytes) + ". File: " + it.file +
-               ". Off = kept on the console where the game does not see it. "
-               "Used the next time the game starts.";
-      if (!it.info.description.empty()) r.help = it.info.description + "  " + r.help;
+      r.help = TF("{}, {}. File: {}. Off = kept on the console where the game does not see "
+                  "it. Used the next time the game starts.",
+                  it.info.ok ? TF("{} package", it.info.magic) : i18n::T(std::string("Extracted package")),
+                  content::SizeText(it.bytes), it.file);
+      if (!it.info.description.empty()) r.help = TF("{}  {}", it.info.description, r.help);
       const content::Installed copy = it;
       r.act = [this, copy](Row& row) {
         std::thread([this, copy, on = row.on] {
@@ -290,10 +291,11 @@ void MetroHome::BuildContentPage(uint32_t id, int game) {
       std::string names;
       for (const auto& p : drop) names += (names.empty() ? "" : ", ") + p.substr(p.find_last_of('/') + 1);
       info("Waiting in the drop folder", std::to_string(drop.size()),
-           "For this game in /data/xps360/content-drop: " + names +
-               ". They go in when you press Play (with the switch above on).");
+           TF("For this game in /data/xps360/content-drop: {}. They go in when you press "
+              "Play (with the switch above on).",
+              names));
     }
-    std::string subtitle = fmt::format("Downloadable Content & Updates   ·   {}", content::Hex8(tid));
+    std::string subtitle = TF("Downloadable Content & Updates   ·   {}", content::Hex8(tid));
     std::lock_guard<std::mutex> lock(page_mutex_);
     page_rows_.push_back({id, std::move(rows), subtitle});
   }).detach();
@@ -323,8 +325,8 @@ void MetroHome::ContentItemMenu(uint32_t tid, const content::Installed& it) {
   p.items.push_back({"Delete...", true, [this, it] {
                        Popup q;
                        q.title = "Delete it?";
-                       q.text = it.info.display_name + " (" + content::SizeText(it.bytes) +
-                                ") is deleted from the console.";
+                       q.text = TF("{} ({}) is deleted from the console.",
+                                   it.info.display_name, content::SizeText(it.bytes));
                        q.items.push_back({"Delete", true, [this, it] {
                                             std::thread([this, it] {
                                               const bool ok = Ui9Delete(it);
@@ -404,11 +406,13 @@ void MetroHome::BuildPickerPage(uint32_t id, int game) {
           if (content::ReadPackage(e.path, &pi) && pi.kind() != content::Kind::kOther) {
             const bool mine = pi.title_id == tid;
             r.tall = true;
-            r.sub = std::string(content::KindName(pi.kind())) +
-                    (pi.kind() == content::Kind::kUpdate && pi.version
-                         ? " " + content::VersionText(pi.version)
-                         : std::string()) +
-                    (mine ? "   ·   for this game" : "   ·   for " + content::Hex8(pi.title_id));
+            const std::string what =
+                pi.kind() == content::Kind::kUpdate && pi.version
+                    ? TF("{} {}", i18n::T(content::KindName(pi.kind())),
+                         content::VersionText(pi.version))
+                    : i18n::T(std::string(content::KindName(pi.kind())));
+            r.sub = mine ? TF("{}   ·   for this game", what)
+                         : TF("{}   ·   for {}", what, content::Hex8(pi.title_id));
             r.dim = !mine;
             r.icon = mine ? icons::kArrowDownload : icons::kInfo;
             if (!pi.display_name.empty()) r.label = pi.display_name + "   (" + e.name + ")";
@@ -507,8 +511,8 @@ void MetroHome::Ui9BeforeStart(int index) {
     }
     // XPS360 nt: sent now - the game's start waits for g_drop_busy.
     if (n > 0) {
-      notify::Event("Update installed for " + name,
-                    n == 1 ? std::string("1 package") : std::to_string(n) + " packages",
+      notify::Event(TF("Update installed for {}", name),
+                    n == 1 ? i18n::T(std::string("1 package")) : TF("{} packages", n),
                     notify::GameIcon(tid), true);
     }
     g_drop_busy = false;
@@ -544,12 +548,12 @@ void MetroHome::BuildProfilePage(uint32_t id) {
     for (int s = 0; s < accounts::kSlots; ++s) {
       Row r;
       r.kind = Row::kChoice;
-      r.label = "Player " + std::to_string(s + 1);
+      r.label = TF("Player {}", s + 1);
       r.icon = icons::kXboxController;
       std::vector<uint64_t> xuids = {0};
       // XPS360 mp: players 2-4's Automatic = the first free profile when
       // their controller comes (ps5_auto_profiles).
-      r.choices.push_back(s == 0 ? (p1 ? "Automatic (" + tag_of(p1) + ")" : std::string("Automatic"))
+      r.choices.push_back(s == 0 ? (p1 ? TF("Automatic ({})", tag_of(p1)) : std::string("Automatic"))
                                  : std::string("Automatic"));
       for (const auto& a : list) {
         bool elsewhere = false;  // a profile plays in one slot only
@@ -564,11 +568,11 @@ void MetroHome::BuildProfilePage(uint32_t id) {
                      "asks, it signs in the first profile (as before). A chosen one "
                      "is signed in when the game starts. Used the next time a game "
                      "starts."
-                   : "The profile of player " + std::to_string(s + 1) +
-                         ". With Extra controllers on, it signs in when another PS5 "
-                         "user's controller comes (in the order they come). "
-                         "Automatic: the first profile nobody plays as. The Guide "
-                         "can change it during a game.";
+                   : TF("The profile of player {}. With Extra controllers on, it signs in "
+                        "when another PS5 user's controller comes (in the order they come). "
+                        "Automatic: the first profile nobody plays as. The Guide can change "
+                        "it during a game.",
+                        s + 1);
       r.act = [this, s, xuids](Row& row) {
         const uint64_t x = xuids[std::clamp(row.choice, 0, int(xuids.size()) - 1)];
         LatestWrite([this, s, x] {
@@ -612,9 +616,10 @@ void MetroHome::BuildProfilePage(uint32_t id) {
         if (slot[s] == a.xuid) in = s;
       }
       if (in < 0 && a.xuid == p1) in = 0;
-      r.value = in >= 0 ? "Player " + std::to_string(in + 1) : "";
-      r.sub = (a.xuid == p1 ? "Achievements shown on the dashboard   ·   " : "") +
-              accounts::XuidText(a.xuid);
+      r.value = in >= 0 ? TF("Player {}", in + 1) : "";
+      r.sub = a.xuid == p1 ? TF("Achievements shown on the dashboard   ·   {}",
+                                accounts::XuidText(a.xuid))
+                           : accounts::XuidText(a.xuid);
       if (a.xuid == p1 && avatar != kAnyTexture) r.tex = avatar;
       else r.icon = icons::kPerson;
       r.help = "Cross: rename it, choose its player, or delete it. Its game saves "
@@ -641,7 +646,7 @@ void MetroHome::BuildProfilePage(uint32_t id) {
             profile::PlayerChanged();
             Ui9Post([this, ok, why, text] {
               if (!ok) ShowMessage("Not created", why);
-              else ShowMessage("Profile created", text + " is ready. Choose its player above.");
+              else ShowMessage("Profile created", TF("{} is ready. Choose its player above.", text));
               Ui9Refresh(int(PageKind::kProfile));
             });
           }).detach();
@@ -693,8 +698,10 @@ void MetroHome::BuildProfilePage(uint32_t id) {
     }
     std::lock_guard<std::mutex> lock(page_mutex_);
     page_rows_.push_back({id, std::move(rows),
-                          fmt::format("{} profile{} on this console. Up to 4 players.",
-                                      list.size(), list.size() == 1 ? "" : "s")});
+                          list.size() == 1
+                              ? TF("1 profile on this console. Up to 4 players.")
+                              : TF("{} profiles on this console. Up to 4 players.",
+                                   list.size())});
   }).detach();
 }
 
@@ -724,7 +731,7 @@ void MetroHome::ProfileMenu(uint64_t xuid, const std::string& tag) {
                      }});
   p.items.push_back({"Delete...", true, [this, xuid, tag] {
                        Popup q;
-                       q.title = "Delete " + (tag.empty() ? accounts::XuidText(xuid) : tag) + "?";
+                       q.title = TF("Delete {}?", tag.empty() ? accounts::XuidText(xuid) : tag);
                        q.text = "The profile and its game saves move to "
                                 "/data/xps360/profiles-deleted (kept on the console, "
                                 "not erased). Games will not see it any more.";

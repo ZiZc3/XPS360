@@ -7,6 +7,7 @@
  */
 
 #include "xenia/app_ps5/xui360/updater.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -36,18 +37,20 @@
 #include "xenia/app_ps5/xui360/notify.h"  // XPS360 nt
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
+#include "third_party/zlib-ng/zlib-ng.h"  // XPS360 upd2: the release zip
 
 DEFINE_string(ps5_update_url,
-              // XPS360 rel1: the newest GitHub release's manifest asset.
-              "https://github.com/ZiZc3/XPS360/releases/latest/download/manifest.json",
-              "XPS360 upd: the update manifest's address (http:// or https://, a "
-              "small JSON file naming the newest build and its files). Default: "
-              "the newest XPS360 GitHub release. Empty = no updates are looked "
-              "for.",
+              // XPS360 upd2: the newest GitHub release itself, as XPSemu
+              // (its tag is the version, its PPSA93442.zip the files).
+              "https://api.github.com/repos/ZiZc3/XPS360/releases/latest",
+              "XPS360 upd: where updates are looked for (http:// or https://): "
+              "a GitHub API releases/latest address (the tag is the version, "
+              "the <title id>.zip asset is installed), or a manifest.json. "
+              "Empty = no updates are looked for.",
               "XPS360");
 DEFINE_bool(ps5_update_auto_check, true,
-            "XPS360 upd: look for a newer build when the dashboard starts, at "
-            "most once a day (a small notice when there is one; it never "
+            "XPS360 upd: look for a newer build every time the dashboard "
+            "starts, as XPSemu (a small notice when there is one; it never "
             "installs by itself). Needs ps5_update_url.",
             "XPS360");
 DEFINE_int32(ps5_update_connections, 8,
@@ -58,6 +61,8 @@ extern "C" void __real_pthread_set_name_np(pthread_t thread, const char* name);
 
 namespace xps360::xui::updater {
 
+using i18n::TF;  // XPS360 lang
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -66,7 +71,6 @@ constexpr const char* kWorkRoot = "/data/xps360/update";
 constexpr const char* kWork = "/data/xps360/update/download";
 constexpr const char* kLastCheck = "/data/xps360/update/last_check.txt";
 constexpr const char* kPrevList = "update-prev.txt";  // in the app's folder
-constexpr int64_t kCheckEveryS = 24 * 3600;
 
 std::string AppDir() { return std::string("/data/homebrew/") + launcher::TitleId(); }
 
@@ -411,6 +415,223 @@ bool SafePath(const std::string& p) {
   return true;
 }
 
+// XPS360 upd2 (the XPSemu way): a GitHub "releases/latest" answer: the tag is
+// the version ("v1.2"), the notes are the body's "- " lines, the file is the
+// app zip <TITLE_ID>.zip (its SHA-256 from the asset's "digest" when given).
+bool ReadGitHubRelease(const Json& root, Release* out, std::string* why) {
+  Release r;
+  r.version = root.Str("tag_name");
+  r.build = 0;  // a newer tag wins; the same tag is never newer
+  r.date = root.Str("published_at").substr(0, 10);
+  if (VersionParts(r.version).empty()) {
+    *why = "the release tag names no version (" + r.version + ")";
+    return false;
+  }
+  const std::string body = root.Str("body");
+  size_t at = 0;
+  while (at < body.size() && r.notes.size() < 10) {
+    size_t nl = body.find('\n', at);
+    if (nl == std::string::npos) nl = body.size();
+    std::string l = body.substr(at, nl - at);
+    at = nl + 1;
+    while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+    if (l.rfind("- ", 0) != 0) continue;
+    l.erase(0, 2);
+    std::string plain;  // markdown off: **bold**, `code`, [text](link)
+    for (size_t i = 0; i < l.size(); ++i) {
+      if (l[i] == '*' || l[i] == '`') continue;
+      if (l[i] == '(' && !plain.empty() && l[i - 1] == ']') {
+        const size_t close = l.find(')', i);
+        if (close != std::string::npos) {
+          i = close;
+          continue;
+        }
+      }
+      if (l[i] == '[' || l[i] == ']') continue;
+      plain += l[i];
+    }
+    if (!plain.empty()) r.notes.push_back(plain);
+  }
+  const std::string want = launcher::TitleId() + std::string(".zip");
+  const Json* assets = root.Get("assets");
+  if (assets && assets->type == Json::kArray) {
+    for (const Json& a : assets->a) {
+      if (a.type != Json::kObject || a.Str("name") != want) continue;
+      File f;
+      f.path = want;
+      f.url = a.Str("browser_download_url");
+      f.size = int64_t(a.Num("size", -1));
+      std::string d = a.Str("digest");
+      if (d.rfind("sha256:", 0) == 0) d.erase(0, 7);
+      for (char& c : d) c = char(std::tolower(static_cast<unsigned char>(c)));
+      if (IsHex64(d)) f.sha256 = d;
+      if (f.url.empty() || f.size < (1 << 20)) break;
+      r.total = f.size;
+      r.files.push_back(std::move(f));
+      break;
+    }
+  }
+  if (r.files.empty()) {
+    *why = "the newest release (" + r.version + ") has no " + want;
+    return false;
+  }
+  r.zip = true;
+  *out = std::move(r);
+  return true;
+}
+
+// XPS360 upd2: the release zip's app folder ("PPSA93442/..."), unpacked file
+// by file into |dir| (streamed: the eboot is ~90 MB), as XPSemu's Unzip.
+struct ZipOut {
+  std::string path;   // in the app's folder
+  std::string local;  // unpacked here
+  int64_t size = 0;
+};
+uint16_t ZLe16(const uint8_t* p) { return uint16_t(p[0] | (p[1] << 8)); }
+uint32_t ZLe32(const uint8_t* p) {
+  return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) |
+         (uint32_t(p[3]) << 24);
+}
+bool UnpackAppZip(const std::string& zip, const std::string& dir,
+                  std::vector<ZipOut>* out, std::string* why) {
+  const int fd = open(zip.c_str(), O_RDONLY);
+  if (fd < 0) {
+    *why = "cannot open the downloaded zip";
+    return false;
+  }
+  struct Closer {
+    int fd;
+    ~Closer() { close(fd); }
+  } closer{fd};
+  struct stat st;
+  fstat(fd, &st);
+  const int64_t size = st.st_size;
+  const int64_t tail_len = std::min<int64_t>(size, 66000);
+  if (tail_len < 22) {
+    *why = "the download is not a zip";
+    return false;
+  }
+  std::vector<uint8_t> tail(static_cast<size_t>(tail_len));
+  if (pread(fd, tail.data(), tail.size(), off_t(size - tail_len)) != tail_len) {
+    *why = "the download is not a zip";
+    return false;
+  }
+  int64_t eocd = -1;
+  for (int64_t i = tail_len - 22; i >= 0; --i) {
+    if (!std::memcmp(&tail[size_t(i)], "PK\x05\x06", 4)) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) {
+    *why = "the download is not a zip";
+    return false;
+  }
+  const uint32_t cd_size = ZLe32(&tail[size_t(eocd) + 12]);
+  const uint32_t cd_off = ZLe32(&tail[size_t(eocd) + 16]);
+  std::vector<uint8_t> cd(cd_size);
+  if (pread(fd, cd.data(), cd.size(), off_t(cd_off)) != ssize_t(cd_size)) {
+    *why = "the zip's directory can't be read";
+    return false;
+  }
+  const std::string top = launcher::TitleId() + std::string("/");
+  MakeDirs(dir);
+  int n_out = 0;
+  bool eboot = false;
+  std::vector<uint8_t> in(1 << 20), outb(1 << 20);
+  for (size_t at = 0; at + 46 <= cd.size() && !std::memcmp(&cd[at], "PK\x01\x02", 4);) {
+    const uint16_t method = ZLe16(&cd[at + 10]);
+    const uint32_t csize = ZLe32(&cd[at + 20]), usize = ZLe32(&cd[at + 24]);
+    const uint16_t nl = ZLe16(&cd[at + 28]), xl = ZLe16(&cd[at + 30]), cl = ZLe16(&cd[at + 32]);
+    const uint32_t local = ZLe32(&cd[at + 42]);
+    std::string name(reinterpret_cast<const char*>(&cd[at + 46]), nl);
+    at += 46 + nl + xl + cl;
+    for (char& c : name) {
+      if (c == '\\') c = '/';  // zipped on Windows: "PPSA93442\eboot.bin"
+    }
+    // "PPSA93442/eboot.bin" -> "eboot.bin"; a zip without the folder too.
+    std::string path = name.rfind(top, 0) == 0 ? name.substr(top.size()) : name;
+    if (path.empty() || path.back() == '/') continue;  // a folder
+    if (!SafePath(path)) {
+      *why = "a file in the zip points outside the app (" + name + ")";
+      return false;
+    }
+    if (method != 0 && method != 8) {
+      *why = name + ": zip method " + std::to_string(method);
+      return false;
+    }
+    uint8_t lh[30];
+    if (pread(fd, lh, 30, off_t(local)) != 30 || std::memcmp(lh, "PK\x03\x04", 4)) {
+      *why = "the zip is damaged (" + name + ")";
+      return false;
+    }
+    off_t data = off_t(local) + 30 + ZLe16(lh + 26) + ZLe16(lh + 28);
+    ZipOut z;
+    z.path = path;
+    z.local = dir + "/z" + std::to_string(n_out++);
+    z.size = usize;
+    const int o = open(z.local.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (o < 0) {
+      *why = "cannot write " + z.local;
+      return false;
+    }
+    zng_stream s = {};
+    if (method == 8 && zng_inflateInit2(&s, -15) != Z_OK) {
+      close(o);
+      *why = "inflate init failed";
+      return false;
+    }
+    int64_t left = csize, written = 0;
+    bool ok = true, end = false;
+    while (ok && left > 0 && !end) {
+      const ssize_t r =
+          pread(fd, in.data(), size_t(std::min<int64_t>(left, int64_t(in.size()))), data);
+      if (r <= 0) {
+        ok = false;
+        break;
+      }
+      data += r;
+      left -= r;
+      if (method == 0) {
+        ok = write(o, in.data(), size_t(r)) == r;
+        written += r;
+        continue;
+      }
+      s.next_in = in.data();
+      s.avail_in = uint32_t(r);
+      while (ok && s.avail_in > 0 && !end) {
+        s.next_out = outb.data();
+        s.avail_out = uint32_t(outb.size());
+        const int rc = zng_inflate(&s, Z_NO_FLUSH);
+        if (rc != Z_OK && rc != Z_STREAM_END) {
+          ok = false;
+          break;
+        }
+        const size_t got = outb.size() - s.avail_out;
+        if (got) {
+          ok = write(o, outb.data(), got) == ssize_t(got);
+          written += int64_t(got);
+        }
+        if (rc == Z_STREAM_END) end = true;
+      }
+    }
+    if (method == 8) zng_inflateEnd(&s);
+    ok = fsync(o) == 0 && ok;
+    ok = close(o) == 0 && ok;
+    out->push_back(z);
+    if (!ok || written != int64_t(usize)) {
+      *why = "the zip is damaged (" + name + ")";
+      return false;
+    }
+    if (path == "eboot.bin" && usize >= (1u << 20)) eboot = true;
+  }
+  if (!eboot) {
+    *why = "no eboot.bin (over 1 MB) in the zip";
+    return false;
+  }
+  return true;
+}
+
 bool ReadManifest(const std::string& url, const std::string& text, Release* out,
                   std::string* why) {
   Json root;
@@ -418,6 +639,7 @@ bool ReadManifest(const std::string& url, const std::string& text, Release* out,
     *why = "the manifest is not JSON";
     return false;
   }
+  if (root.Get("tag_name")) return ReadGitHubRelease(root, out, why);  // upd2
   const std::string app = root.Str("app");
   // XPS360 tid: XPS360's ids (PPSA93442 now, PPSA36001 before) all take it.
   if (!app.empty() && app != launcher::TitleId() && app != launcher::kTitleIdDefault &&
@@ -545,8 +767,8 @@ void CheckWork(bool quiet) {
     const std::string key = rel.version + " " + std::to_string(rel.build);
     if (quiet && launcher::ReadSmallFile(seen_file).find(key) == std::string::npos) {
       launcher::WriteSmallFile(seen_file, key + "\n");
-      notify::Event("XPS360 " + ReleaseLabel(rel.version) + " is available",
-                    "Settings > System > Updates");
+      notify::Event(TF("XPS360 {} is available", ReleaseLabel(rel.version)),
+                    i18n::T(std::string("Settings > System > Updates")));
     }
     g_state.release = std::move(rel);
     g_state.stage = Stage::kAvailable;
@@ -657,12 +879,12 @@ void InstallWork(Release rel) {
       const std::string w = std::string(kWork) + "/f" + std::to_string(i);
       have += std::max<int64_t>(0, FileSize(w)) + std::max<int64_t>(0, FileSize(w + ".partial"));
     }
-    const int64_t need = rel.total * 2 + (64ll << 20) - have;
+    // upd2: a zip unpacks to about twice its size, beside the old files.
+    const int64_t need = rel.total * (rel.zip ? 5 : 2) + (64ll << 20) - have;
     const int64_t free = freespace::FreeBytes("/data");
     XELOGI("XPS360 upd: /data free {} MB, needs {} MB", free >> 20, need >> 20);
     if (free >= 0 && free < need) {
-      Fail("Not enough storage space: free up " + std::to_string((need - free) / 1048576 + 1) +
-               " MB.",
+      Fail(TF("Not enough storage space: free up {} MB.", (need - free) / 1048576 + 1),
            "no space");
       return;
     }
@@ -705,8 +927,9 @@ void InstallWork(Release rel) {
         return;
       }
       case net::DownloadResult::kBadHash:
-        Fail("The download of " + f.path +
-                 " was damaged (its SHA-256 did not match). Nothing was changed.",
+        Fail(TF("The download of {} was damaged (its SHA-256 did not match). Nothing was "
+                "changed.",
+                f.path),
              f.path + ": SHA-256 mismatch");
         return;
       case net::DownloadResult::kNoSpace:
@@ -716,7 +939,7 @@ void InstallWork(Release rel) {
         Fail("The update server can't be reached. Nothing was changed.", f.path + ": " + why);
         return;
       default:
-        Fail("The download failed (" + why + "). Nothing was changed.", f.path + ": " + why);
+        Fail(TF("The download failed ({}). Nothing was changed.", why), f.path + ": " + why);
         return;
     }
     const int64_t fresh = f.size - g_dl.resumed_from.load();
@@ -736,6 +959,38 @@ void InstallWork(Release rel) {
   XELOGI("XPS360 upd: downloaded {:.1f} MB at {:.1f} MB/s ({} connections)",
          moved / 1048576.0, moved_s > 0 ? moved / 1048576.0 / moved_s : 0.0, conns);
 
+  // Where each file to install sits now: the downloads, or (upd2) the files
+  // unpacked from the release zip.
+  std::vector<std::string> sources;
+  for (size_t i = 0; i < rel.files.size(); ++i) {
+    sources.push_back(std::string(kWork) + "/f" + std::to_string(i));
+  }
+  const std::string zip_dir = std::string(kWork) + "/unzip";
+  if (rel.zip) {
+    std::vector<ZipOut> unpacked;
+    std::string why;
+    const bool unzipped = UnpackAppZip(sources[0], zip_dir, &unpacked, &why);
+    std::remove(sources[0].c_str());
+    if (!unzipped) {
+      for (const ZipOut& z : unpacked) std::remove(z.local.c_str());
+      rmdir(zip_dir.c_str());
+      Fail(TF("The update's zip could not be unpacked ({}). Nothing was changed.", why), why);
+      return;
+    }
+    rel.files.clear();
+    sources.clear();
+    rel.total = 0;
+    for (const ZipOut& z : unpacked) {
+      File f;
+      f.path = z.path;
+      f.size = z.size;
+      rel.files.push_back(f);
+      sources.push_back(z.local);
+      rel.total += z.size;
+      XELOGI("XPS360 upd: from the zip: {} ({:.1f} MB)", z.path, z.size / 1048576.0);
+    }
+  }
+
   // 4. Install: every file as <file>.upd beside its old one (on the disk),
   // then each old one kept as <file>.prev and the new one renamed over it.
   g_install_done.store(0);
@@ -748,19 +1003,19 @@ void InstallWork(Release rel) {
     const std::string target = app + "/" + f.path;
     const size_t slash = target.rfind('/');
     MakeDirs(target.substr(0, slash));
-    const std::string from = std::string(kWork) + "/f" + std::to_string(i);
+    const std::string& from = sources[i];
     const std::string u = target + ".upd";
     std::string why;
     std::remove(u.c_str());
     upd.push_back(u);
     if (!CopyFile(from, u, &why)) {
       undo_upd();
-      Fail("Installing failed (" + why + "). Nothing was changed.", why);
+      Fail(TF("Installing failed ({}). Nothing was changed.", why), why);
       return;
     }
     if (FileSize(u) != f.size) {
       undo_upd();
-      Fail("Installing failed: " + f.path + " came out the wrong size. Nothing was changed.",
+      Fail(TF("Installing failed: {} came out the wrong size. Nothing was changed.", f.path),
            u + " size " + std::to_string(FileSize(u)));
       return;
     }
@@ -810,12 +1065,11 @@ void InstallWork(Release rel) {
       }
     }
     undo_upd();
-    Fail("Installing failed (" + why + "). The old build was put back.", why);
+    Fail(TF("Installing failed ({}). The old build was put back.", why), why);
     return;
   }
-  for (size_t i = 0; i < rel.files.size(); ++i) {
-    std::remove((std::string(kWork) + "/f" + std::to_string(i)).c_str());
-  }
+  for (const std::string& s : sources) std::remove(s.c_str());
+  rmdir(zip_dir.c_str());
   rmdir(kWork);
   XELOGI("XPS360 upd: {} (build {}) installed; the old build kept as *.prev - restarting",
          rel.version, rel.build);
@@ -883,7 +1137,7 @@ void RollbackWork() {
   }
   std::remove((app + "/" + kPrevList).c_str());
   if (!why.empty()) {
-    Fail("Going back failed (" + why + ").", "rollback: " + why);
+    Fail(TF("Going back failed ({}).", why), "rollback: " + why);
     return;
   }
   XELOGI("XPS360 upd: rolled back to {} - restarting", k.version);
@@ -949,13 +1203,8 @@ void Startup() {
     __real_pthread_set_name_np(pthread_self(), "XPS360 upd start");
     RemoveLeftovers();
     if (!cvars::ps5_update_auto_check || std::string(cvars::ps5_update_url).empty()) return;
-    const std::string last = launcher::ReadSmallFile(kLastCheck);
-    const int64_t when = std::atoll(last.c_str());
-    const int64_t now = int64_t(time(nullptr));
-    if (when > 0 && now >= when && now - when < kCheckEveryS) {
-      XELOGI("XPS360 upd: start-up check skipped (last one {} min ago)", (now - when) / 60);
-      return;
-    }
+    // As XPSemu: every start looks (one small request), so a release out
+    // today shows its notice at once, not the next day.
     StartCheck(true);
   }).detach();
 }

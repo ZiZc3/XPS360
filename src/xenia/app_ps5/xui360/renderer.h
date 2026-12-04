@@ -130,6 +130,9 @@ class Renderer {
   // false while any are pending. Both from one thread (the paint thread).
   static constexpr uint32_t kHudRing = 8;
   bool UploadNow();
+  // XPS360 lang: whether glyphs arrived (glyph_cache.h) that this
+  // renderer's copy of the glyph atlas lacks.
+  bool GlyphsStale() const;
   bool DrawInPass(VkCommandBuffer cmd, VkRenderPass pass, uint32_t width,
                   uint32_t height, const DrawList& list, uint64_t ring);
   // GPU timing of DrawInPass (outside the pass: query reset + the result of
@@ -149,6 +152,9 @@ class Renderer {
   VkFramebuffer FramebufferFor(VkImageView view, uint64_t version,
                                uint32_t width, uint32_t height);
   void WaitAllSlots();
+  void SyncGlyphs();          // XPS360 lang
+  bool CreateGlyphTexture();  // XPS360 lang
+  uint64_t glyph_version_ = 0;
 
   xe::ui::vulkan::VulkanDevice* device_;
   VkRenderPass render_pass_ = VK_NULL_HANDLE;

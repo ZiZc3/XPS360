@@ -21,6 +21,7 @@
  */
 
 #include "xenia/app_ps5/xui360/freespace.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <dirent.h>
 #include <sys/statvfs.h>
@@ -49,6 +50,8 @@ int sceNetSetsockopt(int s, int level, int opt, const void* val, unsigned len);
 }
 
 namespace xps360::xui::freespace {
+
+using i18n::TF;  // XPS360 lang
 
 namespace {
 
@@ -218,11 +221,11 @@ std::vector<Drive> Drives() {
   const Snapshot s = Query();
   for (int i = 0; i < 8; ++i) {
     const std::string p = "/mnt/usb" + std::to_string(i);
-    if (s.fs.count(p)) add("USB drive " + std::to_string(i + 1), p);
+    if (s.fs.count(p)) add(TF("USB drive {}", i + 1), p);
   }
   for (int i = 0; i < 4; ++i) {
     const std::string p = "/mnt/ext" + std::to_string(i);
-    if (s.fs.count(p)) add("Extended storage " + std::to_string(i + 1), p);
+    if (s.fs.count(p)) add(TF("Extended storage {}", i + 1), p);
   }
   return out;
 }

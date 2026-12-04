@@ -64,6 +64,29 @@ inline constexpr Entry kList[] = {
      "4D5307D5 - Gears of War.patch.toml",
      {"Black Shading Fix"},
      {{"xenos_sample_positions", "true"}}},
+    // Issue #10: the same black triangles on characters as Gears 1 (MSAA
+    // resolve of the dynamic lighting). Its game-patches "Black Shading Fix"
+    // (GUseTilingMode = FALSE: no MSAA tiling for the scene) + the Xenos
+    // sample positions for the MSAA targets left, as for Gears 1. The base
+    // disc (the reporter's module) and title update 6.
+    {0x4D53082D, 0xBDB97753374D520Aull, "Gears of War 2 (base disc)",
+     "4D53082D - Gears of War 2.patch.toml",
+     {"Black Shading Fix"},
+     {{"xenos_sample_positions", "true"}}},
+    {0x4D53082D, 0x62547A005C0420D2ull, "Gears of War 2 (TU6)",
+     "4D53082D - Gears of War 2 (TU6).patch.toml",
+     {"Black Shading Fix"},
+     {{"xenos_sample_positions", "true"}}},
+    // Issue #8: at 2x / 3x resolution the fighters' clothes turn pink (the
+    // white coat, Pyrrha's skirt) and her shield black. The game paints each
+    // character's customised colours into small offscreen targets and samples
+    // them as textures; upscaled, those come back wrong (Xenia Edge issue
+    // #276: "upscaling needs draw_resolution_scale_threshold"). Targets up to
+    // 640 pixels wide stay at native size: 320 fixed Patroklos only, 640 both
+    // (console, Training, Unknown Forest). The scene itself (1280) is still
+    // scaled. Options only; every resolution scale reads it (1x ignores it).
+    {0x4E4D083D, 0xC42992AED094B83Eull, "Soulcalibur V", "", {},
+     {{"draw_resolution_scale_threshold", "640"}}},
     // 60 FPS (present every vblank; CTimer uses real time, speed checked by
     // the in-game clock on the console: 1 game minute = 1 s at 60).
     {0x545408B8, 0x28EFB24E3BE31093ull, "GTA San Andreas (2014 disc)",
@@ -80,7 +103,55 @@ inline constexpr Entry kList[] = {
      "4D53085B - Halo Reach (XPS360).patch.toml",
      {"Campaign Start Fix"},
      {}},
+    // Issue #7: the world flickers (whole rooms missing for one frame, the
+    // game drew ~820 instead of ~1300 draws) with occlusion_query "fast": a
+    // cached query result culled them. "strict" waits for the real result;
+    // checked on the console (Abstergo lab: 0 dips, same 33.4 ms frames).
+    // Options only, no patch file. Every module of the title (the checked
+    // disc was module BB814EE60DB35527).
+    {0x5553083B, 0, "Assassin's Creed II", "", {},
+     {{"occlusion_query", "\"strict\""}}},
+    // The same engine and the same fix for the other Assassin's Creed games
+    // (the Xenia game wiki: "prevents geometry flickering"). Every module of
+    // the title; not checked on the console.
+    {0x555307D4, 0, "Assassin's Creed", "", {},
+     {{"occlusion_query", "\"strict\""}}},
+    {0x5553085D, 0, "Assassin's Creed: Brotherhood", "", {},
+     {{"occlusion_query", "\"strict\""}}},
+    {0x55530879, 0, "Assassin's Creed: Revelations", "", {},
+     {{"occlusion_query", "\"strict\""}}},
+    {0x555308AE, 0, "Assassin's Creed III", "", {},
+     {{"occlusion_query", "\"strict\""}}},
+    // Rogue: the same flicker seen by the user on the console.
+    {0x555308C2, 0, "Assassin's Creed IV: Black Flag", "", {},
+     {{"occlusion_query", "\"strict\""}}},
+    {0x555308CE, 0, "Assassin's Creed Rogue", "", {},
+     {{"occlusion_query", "\"strict\""}}},
 };
+
+// XPS360 rcap: games whose speed (and with it their timing) breaks above a
+// resolution scale: the launch runs at most at max_scale, whatever was chosen
+// (app_ps5/xps360_main.cc, before the GPU starts). Every module of the title.
+// ps5_game_fixes = false turns this off too.
+struct ScaleCap {
+  uint32_t title_id;
+  int max_scale;
+  const char* name;
+};
+inline constexpr ScaleCap kScaleCaps[] = {
+    // Issue #13: at 3x (4K) the in-engine cutscenes drop to ~50 fps (GPU
+    // ~25 ms a frame) and the game moves them a step per frame while the
+    // voices play in real time: picture and sound drift apart. At 2x the
+    // Chapter 1 cutscene holds 60 (checked on the console, 1x / 2x / 3x).
+    {0x544307D5, 2, "Ninja Gaiden II"},
+};
+
+inline const ScaleCap* FindScaleCap(uint32_t title_id) {
+  for (const ScaleCap& c : kScaleCaps) {
+    if (title_id && c.title_id == title_id) return &c;
+  }
+  return nullptr;
+}
 
 inline const Entry* Find(uint32_t title_id, uint64_t module_hash) {
   for (const Entry& e : kList) {

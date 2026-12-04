@@ -7,6 +7,7 @@
  */
 
 #include "xenia/app_ps5/xui360/sysupd_screen.h"
+#include "xenia/app_ps5/xui360/i18n.h"  // XPS360 lang
 
 #include <pthread.h>
 #include <sys/stat.h>
@@ -63,6 +64,8 @@ DEFINE_int32(ps5_system_update_connections, 8,
 extern "C" void __real_pthread_set_name_np(pthread_t thread, const char* name);
 
 namespace xps360::xui::sysupd {
+
+using i18n::TF;  // XPS360 lang
 
 namespace {
 
@@ -225,7 +228,7 @@ void Work(Job* job) {
   const auto t1 = Clock::now();
   if (!::xps360::sysupd::ExtractSystemUpdate(kZipPath, kDashDir, kBootanim, kSha256, &job->ex, &why)) {
     XELOGE("XPS360 sysupd: install failed: {}", why);
-    job->Fail(Phase::kFailed, "Installing failed: " + why);
+    job->Fail(Phase::kFailed, TF("Installing failed: {}", why));
     job->finished.store(true);
     return;
   }
@@ -312,7 +315,7 @@ void Draw(DrawList& list, uint32_t height, Job& job, View& v, Phase phase,
     status = "Restarting\xE2\x80\xA6";
   } else if (phase == Phase::kNoSpace) {
     status = "Not enough storage space.";
-    detail = "Free up " + job.Why() + " MB and restart XPS360.";
+    detail = TF("Free up {} MB and restart XPS360.", job.Why());
   } else if (phase == Phase::kFailed) {
     status = "System Update failed. Try again later.";
   } else {

@@ -9,130 +9,21 @@
 #include "xenia/app_ps5/xui360/canvas.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "xenia/app_ps5/xui360/assets/icons_atlas.h"
-#include "xenia/app_ps5/xui360/assets/ui_sans_msdf.h"
+#include "xenia/app_ps5/xui360/i18n.h"         // XPS360 lang
+#include "xenia/app_ps5/xui360/text_layout.h"  // XPS360 lang
+#include "xenia/app_ps5/xui360/text_shape.h"   // XPS360 lang
 #include "xenia/base/logging.h"
 
 namespace xps360::xui {
-
-namespace {
-
-// Glyph lookup: Latin-1 direct, the rest by map.
-struct FontTable {
-  const ui_sans::Glyph* low[256] = {};
-  std::unordered_map<uint32_t, const ui_sans::Glyph*> high;
-};
-
-const FontTable* Tables() {
-  static FontTable* tables = [] {
-    auto* t = new FontTable[ui_sans::kFontCount];
-    for (size_t i = 0; i < ui_sans::kGlyphCount; ++i) {
-      const ui_sans::Glyph& g = ui_sans::kGlyphs[i];
-      if (g.font >= ui_sans::kFontCount) continue;
-      if (g.cp < 256) {
-        t[g.font].low[g.cp] = &g;
-      } else {
-        t[g.font].high[g.cp] = &g;
-      }
-    }
-    return t;
-  }();
-  return tables;
-}
-
-const ui_sans::Glyph* Find(Font font, uint32_t cp) {
-  const FontTable& t = Tables()[int(font) % ui_sans::kFontCount];
-  // ui7: U+00A0 (no-break space, e.g. Crysis 3 catalog title after the (R))
-  // has a glyph slot in the atlas that drew as an odd mark: a plain space.
-  if (cp == 0xA0) cp = ' ';
-  if (cp < 256) {
-    if (t.low[cp]) return t.low[cp];
-  } else {
-    auto it = t.high.find(cp);
-    if (it != t.high.end()) return it->second;
-  }
-  // ui6: no glyph. Space-like characters take a space; everything else
-  // (CJK, emoji, joiners, variation selectors, U+FFFD) is skipped cleanly
-  // instead of drawing "?". Each one is logged once.
-  if (cp == 0xA0 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F || cp == 0x205F ||
-      cp == 0x3000) {
-    return t.low[' '];
-  }
-  {
-    static std::mutex m;
-    static std::unordered_set<uint32_t> told;
-    std::lock_guard<std::mutex> lock(m);
-    if (told.size() < 512 && told.insert(cp).second) {
-      XELOGW("XPS360 ui: missing glyph U+{:04X} (skipped)", cp);
-    }
-  }
-  return nullptr;
-}
-
-// UTF-8 -> code point; advances |i|. Bad bytes become U+FFFD ('?' later).
-uint32_t NextCodepoint(const std::string& s, size_t& i) {
-  const uint8_t c = uint8_t(s[i++]);
-  if (c < 0x80) return c;
-  int extra = c >= 0xF8 ? -1 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-  if (extra <= 0) return 0xFFFD;  // a stray continuation / invalid lead byte
-  uint32_t cp = c & (0x3F >> extra);
-  int got = 0;
-  while (got < extra && i < s.size() && (uint8_t(s[i]) & 0xC0) == 0x80) {
-    cp = (cp << 6) | (uint8_t(s[i++]) & 0x3F);
-    ++got;
-  }
-  // ui6: a cut sequence is not a character. Latin-1 bytes that are not
-  // UTF-8 (a lone 0xC0-0xFF lead) show as themselves.
-  if (got < extra) return got == 0 ? uint32_t(c) : 0xFFFD;
-  return cp;
-}
-
-// ui2 kerning: Selawik 1.01 has no pair kerning (its GPOS only places
-// marks), so classic pairs get our own values (em), the same for every
-// weight. Own table, not from any other font.
-struct KernPair {
-  char a, b;
-  float em;
-};
-constexpr KernPair kKern[] = {
-    {'A', 'V', -0.06f},  {'A', 'W', -0.045f}, {'A', 'Y', -0.07f},
-    {'A', 'T', -0.06f},  {'A', 'v', -0.03f},  {'A', 'w', -0.025f},
-    {'A', 'y', -0.03f},  {'V', 'A', -0.06f},  {'W', 'A', -0.045f},
-    {'Y', 'A', -0.07f},  {'T', 'A', -0.06f},  {'L', 'T', -0.08f},
-    {'L', 'V', -0.07f},  {'L', 'W', -0.05f},  {'L', 'Y', -0.09f},
-    {'L', 'y', -0.04f},  {'T', 'a', -0.07f},  {'T', 'e', -0.07f},
-    {'T', 'o', -0.07f},  {'T', 'c', -0.07f},  {'T', 's', -0.06f},
-    {'T', 'r', -0.05f},  {'T', 'u', -0.05f},  {'T', 'w', -0.05f},
-    {'T', 'y', -0.05f},  {'T', '.', -0.08f},  {'T', ',', -0.08f},
-    {'V', 'a', -0.05f},  {'V', 'e', -0.05f},  {'V', 'o', -0.05f},
-    {'V', '.', -0.08f},  {'V', ',', -0.08f},  {'W', 'a', -0.035f},
-    {'W', 'e', -0.035f}, {'W', 'o', -0.035f}, {'W', '.', -0.06f},
-    {'W', ',', -0.06f},  {'Y', 'a', -0.07f},  {'Y', 'e', -0.07f},
-    {'Y', 'o', -0.07f},  {'Y', 'u', -0.05f},  {'Y', '.', -0.09f},
-    {'Y', ',', -0.09f},  {'P', 'a', -0.03f},  {'P', 'e', -0.03f},
-    {'P', 'o', -0.03f},  {'P', '.', -0.11f},  {'P', ',', -0.11f},
-    {'F', '.', -0.09f},  {'F', ',', -0.09f},  {'F', 'a', -0.03f},
-    {'r', '.', -0.06f},  {'r', ',', -0.06f},  {'y', '.', -0.05f},
-    {'y', ',', -0.05f},  {'v', '.', -0.05f},  {'v', ',', -0.05f},
-    {'w', '.', -0.04f},  {'w', ',', -0.04f},  {'f', '.', -0.03f},
-    {'R', 'T', -0.02f},  {'R', 'V', -0.02f},  {'R', 'Y', -0.03f},
-    {'K', 'o', -0.02f},  {'k', 'o', -0.015f}, {'D', 'A', -0.02f},
-    {'O', 'A', -0.02f},  {'A', 'O', -0.02f},  {'A', 'C', -0.02f},
-};
-
-float Kern(uint32_t a, uint32_t b) {
-  if (a > 0x7F || b > 0x7F) return 0;
-  for (const KernPair& k : kKern) {
-    if (uint32_t(uint8_t(k.a)) == a && uint32_t(uint8_t(k.b)) == b) return k.em;
-  }
-  return 0;
-}
-}  // namespace
 
 Color Color::WithAlpha(float alpha) const {
   Color c = *this;
@@ -146,7 +37,42 @@ uint32_t Color::Packed(float opacity) const {
 }
 
 Canvas::Canvas(DrawList& list, float target_height)
-    : list_(list), unit_(target_height / 720.0f) {}
+    : list_(list), unit_(target_height / 720.0f), mirror_(i18n::Rtl()) {
+  static std::once_flag once;  // XPS360 lang
+  std::call_once(once, [] { Prewarm(); });
+}
+
+void Canvas::Prewarm() {
+  const int lang = i18n::Current();
+  if (lang == i18n::kEnglish) return;
+  std::thread([lang] {
+    const auto t0 = std::chrono::steady_clock::now();
+    static std::mutex one;  // one warm-up at a time
+    std::lock_guard<std::mutex> lock(one);
+    if (i18n::Current() != lang) return;
+    i18n::ForEachCurrentLine(
+        [](const char* line, void* l) { layout::Width(1, *static_cast<int*>(l), line); },
+        const_cast<int*>(&lang));
+    XELOGI("XPS360 lang: {} glyphs ready for {} in {} ms", glyphs::GlyphCount(),
+           i18n::Info(lang).code,
+           std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now() - t0)
+               .count());
+  }).detach();
+}
+
+// XPS360 lang: a mirrored shape's left and right corners trade places.
+void Canvas::Corners(const Color in[4], uint32_t out[4]) const {
+  const float o = opacity_ * fade_;
+  if (mirror_) {
+    out[0] = in[1].Packed(o);
+    out[1] = in[0].Packed(o);
+    out[2] = in[3].Packed(o);
+    out[3] = in[2].Packed(o);
+  } else {
+    for (int i = 0; i < 4; ++i) out[i] = in[i].Packed(o);
+  }
+}
 
 void Canvas::Quad(TextureId tex, Kind kind, float x0, float y0, float x1,
                   float y1, float cx, float cy, const uint32_t colors[4],
@@ -205,36 +131,30 @@ void Canvas::Blurred(TextureId tex, float x, float y, float w, float h,
   if (w <= 0 || h <= 0 || tex_w <= 0 || tex_h <= 0) return;
   const float uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
   const float p[4] = {1.0f / float(tex_w), 1.0f / float(tex_h), 0, 0};
-  QuadUV4(tex, kBlur, X(x), Y(y), X(x + w), Y(y + h), uv, tint.Packed(opacity_ * fade_),
-          p);
+  float x0 = X(x), x1 = X(x + w);
+  if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored
+  QuadUV4(tex, kBlur, x0, Y(y), x1, Y(y + h), uv, tint.Packed(opacity_ * fade_), p);
 }
 
+// XPS360 lang: the rotated texts go through the same layout as Text (the
+// app language's line, fonts, shaping). Mirrored, the baseline moves so the
+// letters land where the mirrored layout has room for them.
 void Canvas::TextUp(Font font, float size, float x, float y, Color col,
                     const std::string& utf8) {
   const float pxx = size * xf_.sx * unit_, pxy = size * xf_.sy * unit_;
   const float px = std::min(pxx, pxy);
-  const float bx = X(x), by = Y(y);
+  const float bx = X(x) + (mirror_ ? 0.55f * px : 0.0f), by = Y(y);
   const uint32_t c = col.Packed(opacity_ * fade_);
-  const float range = ui_sans::kDistanceRange * px / ui_sans::kAtlasEmSize;
-  const float p[4] = {range, 1.0f, 0, 0};
-  const float iw = 1.0f / ui_sans::kAtlasWidth, ih = 1.0f / ui_sans::kAtlasHeight;
-  float pen = 0;
-  uint32_t prev = 0;
-  for (size_t i = 0; i < utf8.size();) {
-    const uint32_t cp = NextCodepoint(utf8, i);
-    const ui_sans::Glyph* g = Find(font, cp);
-    if (!g) continue;
-    pen += Kern(prev, cp) * px;
-    prev = cp;
-    if (g->ar > g->al) {
-      // Along the baseline (dx) goes up the screen, "down" (dy) goes right.
-      const float x0 = bx + g->pt * px, x1 = bx + g->pb * px;
-      const float y0 = by - (pen + g->pr * px), y1 = by - (pen + g->pl * px);
-      const float uv[8] = {g->ar * iw, g->at * ih, g->ar * iw, g->ab * ih,
-                           g->al * iw, g->ab * ih, g->al * iw, g->at * ih};
-      QuadUV4(0, kMsdf, x0, y0, x1, y1, uv, c, p);
-    }
-    pen += g->adv * px;
+  const layout::Line& line = layout::Lay(int(font), i18n::Current(), i18n::Draw(utf8));
+  for (const layout::Placed& g : line.glyphs) {
+    if (!g.q.box) continue;
+    const float p[4] = {g.q.range_em * px, 1.0f, 0, 0};
+    const float pen = (g.x + g.dx) * px;
+    // Along the baseline (dx) goes up the screen, "down" (dy) goes right.
+    const float x0 = bx + (g.q.pt + g.dy) * px, x1 = bx + (g.q.pb + g.dy) * px;
+    const float y0 = by - (pen + g.q.pr * px), y1 = by - (pen + g.q.pl * px);
+    const float uv[8] = {g.q.u1, g.q.v0, g.q.u1, g.q.v1, g.q.u0, g.q.v1, g.q.u0, g.q.v0};
+    QuadUV4(g.q.tex, kMsdf, x0, y0, x1, y1, uv, c, p);
   }
 }
 
@@ -242,28 +162,18 @@ void Canvas::TextDown(Font font, float size, float x, float y, Color col,
                       const std::string& utf8) {
   const float pxx = size * xf_.sx * unit_, pxy = size * xf_.sy * unit_;
   const float px = std::min(pxx, pxy);
-  const float bx = X(x), by = Y(y);
+  const float bx = X(x) - (mirror_ ? 0.55f * px : 0.0f), by = Y(y);
   const uint32_t c = col.Packed(opacity_ * fade_);
-  const float range = ui_sans::kDistanceRange * px / ui_sans::kAtlasEmSize;
-  const float p[4] = {range, 1.0f, 0, 0};
-  const float iw = 1.0f / ui_sans::kAtlasWidth, ih = 1.0f / ui_sans::kAtlasHeight;
-  float pen = 0;
-  uint32_t prev = 0;
-  for (size_t i = 0; i < utf8.size();) {
-    const uint32_t cp = NextCodepoint(utf8, i);
-    const ui_sans::Glyph* g = Find(font, cp);
-    if (!g) continue;
-    pen += Kern(prev, cp) * px;
-    prev = cp;
-    if (g->ar > g->al) {
-      // Along the baseline (dx) goes down the screen, "up" (-dy) goes right.
-      const float x0 = bx - g->pb * px, x1 = bx - g->pt * px;
-      const float y0 = by + (pen + g->pl * px), y1 = by + (pen + g->pr * px);
-      const float uv[8] = {g->al * iw, g->ab * ih, g->al * iw, g->at * ih,
-                           g->ar * iw, g->at * ih, g->ar * iw, g->ab * ih};
-      QuadUV4(0, kMsdf, x0, y0, x1, y1, uv, c, p);
-    }
-    pen += g->adv * px;
+  const layout::Line& line = layout::Lay(int(font), i18n::Current(), i18n::Draw(utf8));
+  for (const layout::Placed& g : line.glyphs) {
+    if (!g.q.box) continue;
+    const float p[4] = {g.q.range_em * px, 1.0f, 0, 0};
+    const float pen = (g.x + g.dx) * px;
+    // Along the baseline (dx) goes down the screen, "up" (-dy) goes right.
+    const float x0 = bx - (g.q.pb + g.dy) * px, x1 = bx - (g.q.pt + g.dy) * px;
+    const float y0 = by + (pen + g.q.pl * px), y1 = by + (pen + g.q.pr * px);
+    const float uv[8] = {g.q.u0, g.q.v1, g.q.u0, g.q.v0, g.q.u1, g.q.v0, g.q.u1, g.q.v1};
+    QuadUV4(g.q.tex, kMsdf, x0, y0, x1, y1, uv, c, p);
   }
 }
 
@@ -285,10 +195,12 @@ void Canvas::Rect(float x, float y, float w, float h, Color c, float radius) {
 void Canvas::Rect(float x, float y, float w, float h, const Color corners[4],
                   float radius) {
   if (w <= 0 || h <= 0) return;
-  const float x0 = X(x), y0 = Y(y), x1 = X(x + w), y1 = Y(y + h);
+  float x0 = X(x), x1 = X(x + w);
+  if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored
+  const float y0 = Y(y), y1 = Y(y + h);
   const float m = 1.0f;  // room for the anti-aliased edge
   uint32_t c[4];
-  for (int i = 0; i < 4; ++i) c[i] = corners[i].Packed(opacity_ * fade_);
+  Corners(corners, c);
   const float p[4] = {(x1 - x0) * 0.5f, (y1 - y0) * 0.5f, L(radius), 0};
   Quad(kAnyTexture, kFill, x0 - m, y0 - m, x1 + m, y1 + m, (x0 + x1) * 0.5f,
        (y0 + y1) * 0.5f, c, p);
@@ -321,7 +233,9 @@ void Canvas::VerticalGradient(float x, float y, float w, float h,
     const Color top = at(ys[i]), bottom = at(ys[i + 1]);
     const uint32_t c[4] = {top.Packed(opacity_ * fade_), top.Packed(opacity_ * fade_),
                            bottom.Packed(opacity_ * fade_), bottom.Packed(opacity_ * fade_)};
-    const float x0 = X(x), x1 = X(x + w), y0 = Y(ys[i]), y1 = Y(ys[i + 1]);
+    float x0 = X(x), x1 = X(x + w);
+    if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored
+    const float y0 = Y(ys[i]), y1 = Y(ys[i + 1]);
     // Huge half size: plain fill, no edge (bands meet exactly).
     const float p[4] = {1e6f, 1e6f, 0, 0};
     Quad(kAnyTexture, kFill, x0, y0, x1, y1, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f,
@@ -332,7 +246,9 @@ void Canvas::VerticalGradient(float x, float y, float w, float h,
 void Canvas::Shadow(float x, float y, float w, float h, float radius,
                     float sigma, Color col) {
   const float s = std::max(0.5f, L(sigma));
-  const float x0 = X(x), y0 = Y(y), x1 = X(x + w), y1 = Y(y + h);
+  float x0 = X(x), x1 = X(x + w);
+  if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored
+  const float y0 = Y(y), y1 = Y(y + h);
   const float m = 3.0f * s + 1.0f;
   const uint32_t c = col.Packed(opacity_ * fade_);
   const uint32_t cs[4] = {c, c, c, c};
@@ -344,7 +260,9 @@ void Canvas::Shadow(float x, float y, float w, float h, float radius,
 void Canvas::Image(TextureId tex, float x, float y, float w, float h,
                    float radius, Color tint) {
   if (tex == kAnyTexture) return;
-  const float x0 = X(x), y0 = Y(y), x1 = X(x + w), y1 = Y(y + h);
+  float x0 = X(x), x1 = X(x + w);
+  if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored place, same picture
+  const float y0 = Y(y), y1 = Y(y + h);
   const uint32_t c = tint.Packed(opacity_ * fade_);
   const uint32_t cs[4] = {c, c, c, c};
   const float p[4] = {(x1 - x0) * 0.5f, (y1 - y0) * 0.5f, L(radius), 0};
@@ -356,9 +274,11 @@ void Canvas::ImageUV(TextureId tex, float x, float y, float w, float h,
                      float u0, float v0, float u1, float v1,
                      const Color corners[4]) {
   if (tex == kAnyTexture) return;
-  const float x0 = X(x), y0 = Y(y), x1 = X(x + w), y1 = Y(y + h);
+  float x0 = X(x), x1 = X(x + w);
+  if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored place, same picture
+  const float y0 = Y(y), y1 = Y(y + h);
   uint32_t c[4];
-  for (int i = 0; i < 4; ++i) c[i] = corners[i].Packed(opacity_ * fade_);
+  Corners(corners, c);
   const float p[4] = {(x1 - x0) * 0.5f, (y1 - y0) * 0.5f, 0, 0};
   Quad(tex, kImage, x0, y0, x1, y1, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, c, p,
        u0, v0, u1, v1);
@@ -393,12 +313,15 @@ void Canvas::ImageQuad(TextureId tex, const float xy[8], const float uv[8],
   if (tex == kAnyTexture) return;
   Vertex* v = list_.AddQuad(tex);
   const int order[6] = {0, 1, 3, 1, 2, 3};
+  // XPS360 lang: mirrored, the picture keeps its direction. The callers draw
+  // a whole texture in strips (u 0..1 across the picture), so u turns round
+  // across the texture, not inside each strip.
   for (int k = 0; k < 6; ++k) {
     const int i = order[k];
     Vertex& o = v[k];
     o.x = X(xy[i * 2]);
     o.y = Y(xy[i * 2 + 1]);
-    o.u = uv[i * 2];
+    o.u = mirror_ ? 1.0f - uv[i * 2] : uv[i * 2];
     o.v = uv[i * 2 + 1];
     o.lx = o.ly = 0;
     o.rgba = corners[i].Packed(opacity_ * fade_);
@@ -438,7 +361,9 @@ void Canvas::Line(float x0, float y0, float x1, float y1, float thickness,
 void Canvas::Stroke(float x, float y, float w, float h, float radius,
                     float thickness, Color col) {
   const float ht = L(thickness * 0.5f);
-  const float x0 = X(x), y0 = Y(y), x1 = X(x + w), y1 = Y(y + h);
+  float x0 = X(x), x1 = X(x + w);
+  if (x0 > x1) std::swap(x0, x1);  // XPS360 lang: mirrored
+  const float y0 = Y(y), y1 = Y(y + h);
   const float m = ht + 1.5f;
   const uint32_t c = col.Packed(opacity_ * fade_);
   const uint32_t cs[4] = {c, c, c, c};
@@ -497,88 +422,147 @@ void Canvas::Icon(int icon, float cx, float cy, float size, Color c) {
           u0 + 1.0f / icons::kCols, v0 + 1.0f / icons::kRows, cs);
 }
 
+// XPS360 lang: wrapping breaks where the language does (spaces; between
+// Chinese / Japanese characters; U+200B, which the Thai lines carry between
+// words), honours line breaks, and cuts a word longer than the line by
+// characters. The lines of a text are kept (it is drawn every frame).
 int Canvas::TextWrapped(Font font, float size, float x, float y, float line,
                         float max_w, int max_lines, Color c,
                         const std::string& utf8) {
-  std::vector<std::string> words;
-  for (size_t i = 0; i < utf8.size();) {
-    const size_t sp = utf8.find(' ', i);
-    const size_t e = sp == std::string::npos ? utf8.size() : sp;
-    if (e > i) words.push_back(utf8.substr(i, e - i));
-    i = e + 1;
+  struct Key {
+    std::string text;
+    int font;
+    float size, max_w;
+    int max_lines;
+    bool operator==(const Key& o) const {
+      return font == o.font && size == o.size && max_w == o.max_w &&
+             max_lines == o.max_lines && text == o.text;
+    }
+  };
+  struct KeyHash {
+    size_t operator()(const Key& k) const {
+      return std::hash<std::string>()(k.text) ^ (size_t(k.font) << 1) ^
+             std::hash<float>()(k.size * 31.0f + k.max_w) ^ size_t(k.max_lines);
+    }
+  };
+  struct Cache {
+    uint32_t generation = 0, epoch = 0;
+    std::unordered_map<Key, std::vector<std::string>, KeyHash> map;
+  };
+  thread_local Cache cache;
+  if (cache.generation != i18n::Generation() || cache.epoch != glyphs::Epoch() ||
+      cache.map.size() > 400) {
+    cache.map.clear();
+    cache.generation = i18n::Generation();
+    cache.epoch = glyphs::Epoch();
+  }
+  Key key{utf8, int(font), size, max_w, max_lines};
+  auto it = cache.map.find(key);
+  if (it == cache.map.end()) {
+    it = cache.map.emplace(std::move(key), WrapLines(font, size, i18n::Draw(utf8), max_w,
+                                                     max_lines))
+             .first;
   }
   int lines = 0;
-  size_t w = 0;
-  while (w < words.size() && lines < max_lines) {
-    std::string cur = words[w++];
-    while (w < words.size() &&
-           Measure(font, size, cur + " " + words[w]) <= max_w) {
-      cur += " " + words[w++];
-    }
-    if (lines == max_lines - 1 && w < words.size()) {
-      cur = Fit(font, size, cur + " " + words[w], max_w);
-    }
-    Text(font, size, x, y + lines * line, c, cur, 0, max_w);
+  for (const std::string& piece : it->second) {
+    TextRaw(font, size, x, y + lines * line, c, piece, 0, max_w);
     ++lines;
   }
   return lines;
 }
 
-float Canvas::Measure(Font font, float size, const std::string& utf8) {
-  float w = 0;
-  uint32_t prev = 0;
-  for (size_t i = 0; i < utf8.size();) {
-    const uint32_t cp = NextCodepoint(utf8, i);
-    const ui_sans::Glyph* g = Find(font, cp);
-    if (g) w += (g->adv + Kern(prev, cp)) * size;
-    prev = cp;
+std::vector<std::string> Canvas::WrapLines(Font font, float size, std::string_view text,
+                                           float max_w, int max_lines) {
+  std::vector<std::string> lines =
+      layout::Wrap(int(font), i18n::Current(), size, text, max_w, max_lines);
+  // The already-translated marker on every line (Text must not look them up).
+  if (i18n::Current() != i18n::kEnglish) {
+    for (std::string& l : lines) {
+      if (l.compare(0, 3, i18n::kDone) != 0) l = std::string(i18n::kDone) + l;
+    }
   }
-  return w;
+  return lines;
+}
+
+float Canvas::Measure(Font font, float size, const std::string& utf8) {
+  return MeasureRaw(font, size, i18n::Draw(utf8));
+}
+
+float Canvas::MeasureRaw(Font font, float size, std::string_view utf8) {
+  return layout::Width(int(font), i18n::Current(), utf8) * size;
 }
 
 std::string Canvas::Fit(Font font, float size, const std::string& utf8,
                         float max_w) {
-  if (max_w <= 0 || Measure(font, size, utf8) <= max_w) return utf8;
-  static const std::string kEllipsis = "\xE2\x80\xA6";
-  std::string t = utf8;
-  while (!t.empty()) {
-    t.pop_back();
-    while (!t.empty() && (uint8_t(t.back()) & 0xC0) == 0x80) t.pop_back();
-    while (!t.empty() && t.back() == ' ') t.pop_back();
-    if (Measure(font, size, t + kEllipsis) <= max_w) break;
+  return FitRaw(font, size, i18n::Draw(utf8), max_w);
+}
+
+std::string Canvas::FitRaw(Font font, float size, std::string_view utf8, float max_w) {
+  if (max_w <= 0 || MeasureRaw(font, size, utf8) <= max_w) return std::string(utf8);
+  std::string t = layout::Fit(int(font), i18n::Current(), size, utf8, max_w);
+  // The already-translated marker stays (Text must not look this up).
+  if (i18n::Current() != i18n::kEnglish && t.compare(0, 3, i18n::kDone) != 0) {
+    t = std::string(i18n::kDone) + t;
   }
-  return t + kEllipsis;
+  return t;
 }
 
 float Canvas::Text(Font font, float size, float x, float y, Color col,
                    const std::string& utf8, float align, float max_w,
                    float softness) {
-  const std::string text = Fit(font, size, utf8, max_w);
-  const float width = Measure(font, size, text);
+  return TextRaw(font, size, x, y, col, i18n::Draw(utf8), align, max_w, softness);
+}
+
+float Canvas::TextRaw(Font font, float size, float x, float y, Color col,
+                      std::string_view utf8, float align, float max_w, float softness) {
+  std::string fitted;
+  if (max_w > 0 && MeasureRaw(font, size, utf8) > max_w) {
+    fitted = FitRaw(font, size, utf8, max_w);
+    utf8 = fitted;
+  }
+  // XPS360 lang: mirrored, the left / right arrows (a choice's "<  >")
+  // point the other way, as the layout does.
+  std::string flipped;
+  if (mirror_ && utf8.find("\xE2") != std::string_view::npos) {
+    static constexpr const char* kPairs[][2] = {{"\xE2\x97\x80", "\xE2\x96\xB6"},
+                                                {"\xE2\x86\x90", "\xE2\x86\x92"},
+                                                {"\xE2\x97\x82", "\xE2\x96\xB8"}};
+    flipped = std::string(utf8);
+    bool any = false;
+    for (size_t i = 0; i + 3 <= flipped.size(); ++i) {
+      for (const auto& p : kPairs) {
+        for (int k = 0; k < 2; ++k) {
+          if (flipped.compare(i, 3, p[k]) == 0) {
+            flipped.replace(i, 3, p[1 - k]);
+            i += 2;
+            any = true;
+            k = 2;
+            break;
+          }
+        }
+      }
+    }
+    if (any) utf8 = flipped;
+  }
+  const layout::Line& line = layout::Lay(int(font), i18n::Current(), utf8);
+  const float width = line.width * size;
   // Glyph boxes in the transformed space: horizontal and vertical scale.
   const float pxx = size * xf_.sx * unit_, pxy = size * xf_.sy * unit_;
-  float pen = X(x - width * align);
+  // XPS360 lang: mirrored, the text hangs from the other side of x.
+  const float a = mirror_ ? 1.0f - align : align;
+  const float pen = X(x) - width * xf_.sx * unit_ * a;
   const float base = Y(y);
   const uint32_t c = col.Packed(opacity_ * fade_);
   const uint32_t cs[4] = {c, c, c, c};
-  const float range =
-      ui_sans::kDistanceRange * std::min(pxx, pxy) / ui_sans::kAtlasEmSize;
-  const float p[4] = {range, softness, 0, 0};
-  const float iw = 1.0f / ui_sans::kAtlasWidth, ih = 1.0f / ui_sans::kAtlasHeight;
-  uint32_t prev = 0;
-  for (size_t i = 0; i < text.size();) {
-    const uint32_t cp = NextCodepoint(text, i);
-    const ui_sans::Glyph* g = Find(font, cp);
-    if (!g) continue;
-    pen += Kern(prev, cp) * pxx;
-    prev = cp;
-    if (g->ar > g->al) {
-      const float x0 = pen + g->pl * pxx, x1 = pen + g->pr * pxx;
-      const float y0 = base + g->pt * pxy, y1 = base + g->pb * pxy;
-      Quad(0, kMsdf, x0, y0, x1, y1, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, cs, p,
-           g->al * iw, g->at * ih, g->ar * iw, g->ab * ih);
-    }
-    pen += g->adv * pxx;
+  const float pmin = std::min(pxx, pxy);
+  for (const layout::Placed& g : line.glyphs) {
+    if (!g.q.box) continue;
+    const float p[4] = {g.q.range_em * pmin, softness, 0, 0};
+    const float gx = pen + (g.x + g.dx) * pxx;
+    const float x0 = gx + g.q.pl * pxx, x1 = gx + g.q.pr * pxx;
+    const float y0 = base + (g.q.pt + g.dy) * pxy, y1 = base + (g.q.pb + g.dy) * pxy;
+    Quad(g.q.tex, kMsdf, x0, y0, x1, y1, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, cs, p,
+         g.q.u0, g.q.v0, g.q.u1, g.q.v1);
   }
   return width;
 }

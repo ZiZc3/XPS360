@@ -25,7 +25,7 @@ std::string BrFreeText(const std::string& path) {
   // XPS360 uifix1: the drive's real free space (statvfs said 16 GB for all).
   const int64_t free = freespace::FreeBytes(path);
   if (free < 0) return {};
-  return freespace::Text(free) + " free";
+  return TF("{} free", freespace::Text(free));
 }
 
 bool BrHasEntries(const std::string& dir) {
@@ -59,7 +59,7 @@ std::string BrKindText(const launcher::PathInfo& i) {
   switch (i.kind) {
     case launcher::PathKind::kXexFolder: return "Game folder";
     case launcher::PathKind::kDiscFolder:
-      return i.discs > 1 ? std::to_string(i.discs) + " discs" : "Disc folder";
+      return i.discs > 1 ? TF("{} discs", i.discs) : std::string("Disc folder");
     case launcher::PathKind::kIso:  // XPS360 zar
       return launcher::IsZar(i.exe) ? "Disc image (compressed)" : "Disc image";
     case launcher::PathKind::kContainer: return launcher::PackageKindText(i.content_type);
@@ -133,7 +133,7 @@ void MetroHome::BrowserGo(const std::string& dir, const std::string& select, int
         BrowserRow u;
         u.kind = BrowserRow::kUsb;
         u.path = p;
-        u.label = "USB drive " + std::to_string(i + 1);
+        u.label = TF("USB drive {}", i + 1);
         u.value = BrFreeText(p);
         L.rows.push_back(u);
       }
@@ -143,14 +143,14 @@ void MetroHome::BrowserGo(const std::string& dir, const std::string& select, int
         BrowserRow x;
         x.kind = BrowserRow::kExt;
         x.path = p;
-        x.label = "Extended storage " + std::to_string(i + 1);
+        x.label = TF("Extended storage {}", i + 1);
         x.value = BrFreeText(p);
         L.rows.push_back(x);
       }
     } else if (L.error.empty()) {
       DIR* d = opendir(L.dir.c_str());
       if (!d) {
-        L.error = fmt::format("This folder can't be read ({}).", std::strerror(errno));
+        L.error = TF("This folder can't be read ({}).", std::strerror(errno));
       } else {
         std::vector<std::string> names;
         while (dirent* e = readdir(d)) {
@@ -284,7 +284,7 @@ void MetroHome::BrowserTick() {
 void MetroHome::BrowserPick(const BrowserRow& row) {
   if (row.in_library) {
     ShowMessage("Already in your games",
-                row.label + " is in your games already. Find it in the game library.");
+                TF("{} is in your games already. Find it in the game library.", row.label));
     return;
   }
   Feedback(sound::Cue::kSelect);
@@ -307,13 +307,16 @@ void MetroHome::BrowserPick(const BrowserRow& row) {
       page_messages_.push_back({"Not added", why});
     } else if (already) {
       page_messages_.push_back(
-          {"Already in your games", row.label + " is in your games already."});
+          {"Already in your games", TF("{} is in your games already.", row.label)});
     } else {
       page_messages_.push_back(
           {"Added to your games",
-           row.label + " is in your game library now. It runs from " + drive +
-               " - nothing was copied." +
-               (drive_root == "/data" ? "" : " Keep that drive connected to play it.")});
+           drive_root == "/data"
+               ? TF("{} is in your game library now. It runs from {} - nothing was copied.",
+                    row.label, i18n::T(drive))
+               : TF("{} is in your game library now. It runs from {} - nothing was copied. "
+                    "Keep that drive connected to play it.",
+                    row.label, i18n::T(drive))});
     }
   }).detach();
 }
@@ -330,8 +333,9 @@ void MetroHome::BrowserScan(const std::string& dir) {
       drive ? launcher::DriveName(dir, &root) : dir.substr(dir.find_last_of('/') + 1);
   Popup p;
   p.title = drive ? "Scan this drive?" : "Scan this folder?";
-  p.text = "Every game in " + where +
-           " and the folders inside it is added to your games. Nothing is copied or moved.";
+  p.text = TF("Every game in {} and the folders inside it is added to your games. Nothing "
+              "is copied or moved.",
+              i18n::T(where));
   p.items.push_back({"Scan", true, [this, dir] {
                        br_stop_.store(false);
                        br_found_.store(0);
@@ -372,14 +376,15 @@ void MetroHome::BrowserScan(const std::string& dir) {
                            text = "No games found here: disc images (.iso, .zar), folders with "
                                   "default.xex or Games on Demand packages.";
                          } else {
-                           text = fmt::format("{} {} added", added, added == 1 ? "game" : "games");
-                           if (had) text += fmt::format(", {} already in your games", had);
+                           // XPS360 lang: whole sentences as patterns.
+                           text = added == 1 ? TF("1 game added") : TF("{} games added", added);
+                           if (had) text = TF("{}, {} already in your games", text, had);
                            text += ".";
                            for (size_t i = 0; i < names.size() && i < 4; ++i) {
                              text += (i ? ", " : " ") + names[i];
                            }
                            if (names.size() > 4) {
-                             text += fmt::format(" and {} more.", names.size() - 4);
+                             text += TF(" and {} more.", names.size() - 4);
                            } else if (!names.empty()) {
                              text += ".";
                            }
@@ -648,7 +653,7 @@ void MetroHome::DrawBrowser(Canvas& cv, Page& p, float e) {  // NOLINT
     hy += 14;
     const int found = br_found_.load();
     cv.Text(Font::kSemilight, 19, hx, hy, Color::Hex(0xFFFFFF),
-            fmt::format("{} {} found", found, found == 1 ? "game" : "games"));
+            found == 1 ? TF("1 game found") : TF("{} games found", found));
     // A busy bar (no total is known ahead).
     hy += 18;
     cv.Rect(hx, hy, hw, 4, Color::Hex(0xFFFFFF, 0.18f), 2);
@@ -672,7 +677,7 @@ void MetroHome::DrawBrowser(Canvas& cv, Page& p, float e) {  // NOLINT
     cv.Text(Font::kSemibold, 15, hx + 70, hy + 22, Color::Hex(0xBFE6BF), kind, 0, hw - 70);
     if (r.info.title_id) {
       cv.Text(Font::kSemilight, 15, hx + 70, hy + 44, Color::Hex(0xFFFFFF, 0.7f),
-              fmt::format("Title ID {:08X}", r.info.title_id), 0, hw - 70);
+              TF("Title ID {:08X}", r.info.title_id), 0, hw - 70);
     } else if (!r.value.empty() && r.kind != BrowserRow::kGame) {
       cv.Text(Font::kSemilight, 15, hx + 70, hy + 44, Color::Hex(0xFFFFFF, 0.7f), r.value, 0,
               hw - 70);
@@ -686,17 +691,19 @@ void MetroHome::DrawBrowser(Canvas& cv, Page& p, float e) {  // NOLINT
     hy += 16;
     std::string what;
     if (r.kind == BrowserRow::kGame) {
-      what = r.in_library
-                 ? "Already in your games."
-                 : "Cross adds it to your games. It runs from here - nothing is copied.";
-      if (r.info.kind == launcher::PathKind::kContainer) {
-        what += " Its .data folder stays beside it.";
-      }
+      // XPS360 lang: each case one whole line (looked up when drawn).
+      const bool pkg = r.info.kind == launcher::PathKind::kContainer;
+      what = r.in_library ? (pkg ? "Already in your games. Its .data folder stays beside it."
+                                 : "Already in your games.")
+             : pkg ? "Cross adds it to your games. It runs from here - nothing is copied. "
+                     "Its .data folder stays beside it."
+                   : "Cross adds it to your games. It runs from here - nothing is copied.";
     } else if (r.kind == BrowserRow::kFolder) {
       what = "Cross opens this folder. Triangle adds every game in the folder you are in.";
     } else {
-      what = "Cross opens it.";
-      if (r.kind != BrowserRow::kDrive) what += " Triangle adds every game on this drive.";
+      what = r.kind != BrowserRow::kDrive
+                 ? "Cross opens it. Triangle adds every game on this drive."
+                 : "Cross opens it.";
     }
     cv.TextWrapped(Font::kSemilight, 17, hx, hy, 25, hw, 6, Color::Hex(0xE8E8E8, 0.92f), what);
   }
@@ -711,9 +718,13 @@ void MetroHome::RemoveFromLibraryMenu(int game) {
   const std::string title = Title(game);
   Popup p;
   p.title = "Remove from library?";
-  p.text = title + " leaves your games. Its files stay where they are" +
-           (g.external ? " (" + g.key + ")" : std::string()) +
-           "; Add Games brings it back.";
+  p.text = g.external
+               ? TF("{} leaves your games. Its files stay where they are ({}); Add Games "
+                    "brings it back.",
+                    title, g.key)
+               : TF("{} leaves your games. Its files stay where they are; Add Games brings "
+                    "it back.",
+                    title);
   p.items.push_back({"Remove", true, [this, g, title] {
                        // The game's pages and details close; the list follows
                        // at the next scan (3 s).
@@ -734,9 +745,10 @@ void MetroHome::RemoveFromLibraryMenu(int game) {
                          const bool ok = launcher::RemoveFromLibrary(g.key, &why);
                          std::lock_guard<std::mutex> lock(page_mutex_);
                          page_messages_.push_back(
-                             ok ? PageMessage{"Removed", title +
-                                                             " is no longer in your games. "
-                                                             "Its files were not touched."}
+                             ok ? PageMessage{"Removed",
+                                              TF("{} is no longer in your games. Its files "
+                                                 "were not touched.",
+                                                 title)}
                                 : PageMessage{"Not removed", why});
                        }).detach();
                      }});
