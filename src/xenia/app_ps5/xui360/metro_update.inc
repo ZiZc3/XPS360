@@ -199,6 +199,11 @@ void MetroHome::UpdateTick() {
     if (from_check && s.stage == up::Stage::kAvailable) {
       if (upd_user_check_ && !s.quiet) {
         UpdateDialog();
+      } else if (s.notified) {
+        // XPS360 upd1 (user): the PS5 notification just told it - no
+        // second pop-up. Later starts show the toast as a reminder.
+        XELOGI("XPS360 upd: {} told by the PS5 notification, no toast",
+               updater::ReleaseLabel(s.release.version));
       } else {
         upd_toast_t0_ = now_;
         upd_toast_text_ = TF("{} \xC2\xB7 Settings > System", updater::ReleaseLabel(s.release.version));

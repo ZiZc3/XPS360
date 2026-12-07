@@ -36,8 +36,8 @@
 // Dev builds: "0.1.0" (shown "Build 0.1.0"). Public releases: the GitHub tag,
 // "v1.0", "v1.1", ... (shown as it is); any public release is newer than any
 // dev build.
-#define XPS360_VERSION_TEXT "v1.4"  // v1.4: 17 languages, aim assist, Arcade full game, frame gen pacing, game fixes
-#define XPS360_BUILD_NUMBER 6
+#define XPS360_VERSION_TEXT "v1.5"  // v1.5: Sonic the Hedgehog loading fix (threads start at PASSIVE level)
+#define XPS360_BUILD_NUMBER 7
 
 namespace xps360::xui::updater {
 
@@ -135,6 +135,9 @@ enum class Stage {
 struct State {
   Stage stage = Stage::kIdle;
   bool quiet = false;      // the check was the start-up one
+  // XPS360 upd1: this check told the PS5 (a system notification), so the
+  // dashboard's own toast stays quiet (one pop-up, not two).
+  bool notified = false;
   std::string why;         // kOffline / kBadManifest / kFailed: the reason
   Release release;         // kAvailable and after
   int64_t done = 0, total = 0;  // download / install progress (bytes)

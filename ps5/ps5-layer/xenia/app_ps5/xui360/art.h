@@ -58,6 +58,19 @@ Meta GetMeta(uint32_t title_id);
 // "Art: 12 of 17 games, 3 not found, offline" for logs / settings.
 std::string Summary();
 
+// XPS360 cov (GitHub issue #19): the user's own cover / background, set
+// from Game Options > Cover art (no internet needed). Only kBoxart and
+// kBackground. Where a title's picture comes from now:
+enum class Source : uint8_t { kNone, kDownloaded, kOwn };
+Source SourceOf(uint32_t title_id, Kind kind);
+// Copies |picture| (JPG or PNG, at most 4096 x 4096) into the covers folder
+// as this title's own picture (the old one replaced), then reloads it.
+// |error|: a short English reason (translated by the caller).
+bool SetOwn(uint32_t title_id, Kind kind, const std::string& picture, std::string* error);
+// Removes the title's own cover and background (the downloaded ones come
+// back). True when something was removed.
+bool ClearOwn(uint32_t title_id);
+
 }  // namespace xps360::xui::art
 
 #endif  // XENIA_APP_PS5_XUI360_ART_H_

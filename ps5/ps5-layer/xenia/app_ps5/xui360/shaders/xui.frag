@@ -106,6 +106,24 @@ void main() {
       c *= vec4(s.rgb, 1.0);
       break;
     }
+    case 9u: {
+      // XPS360 crt: black with an alpha - scanlines on the game's lines
+      // (p.x = TV pixels per line, p.w = the picture's top) and darker
+      // corners (uv over the picture), strengths p.y / p.z.
+      float ph = fract((gl_FragCoord.y - v_p.w) / v_p.x);
+      float s = 0.5 + 0.5 * cos(ph * 6.2831853);
+      float dark = v_p.y * s * s;
+      vec2 q = (v_uv - 0.5) * 2.0;
+      float vig = v_p.z * clamp(pow(dot(q, q) * 0.5, 2.0), 0.0, 1.0);
+      float al = clamp(dark + vig * (1.0 - dark), 0.0, 1.0);
+      o_color = vec4(0.0, 0.0, 0.0, al);
+      return;
+    }
+    case 8u:
+      // XPS360 olay: a picture already in premultiplied alpha (the in-game
+      // overlay's own layer): drawn as it is, faded by the vertex alpha.
+      o_color = texture(tex, v_uv) * v_color.a;
+      return;
     default:
       break;
   }

@@ -646,6 +646,12 @@ void DeferredCommandBuffer::Execute(VkCommandBuffer command_buffer) {
         }
       } break;
 
+      case Command::kXps360DispatchIndirect: {  // XPS360 cmaa2 case
+        const auto& x =
+            *reinterpret_cast<const ArgsXps360DispatchIndirect*>(stream);
+        dfn.vkCmdDispatchIndirect(command_buffer, x.buffer, x.offset);
+      } break;
+
       case Command::kXps360H4:  // XPS360 h4 case (taken below)
         break;
 
@@ -707,6 +713,9 @@ void DeferredCommandBuffer::Execute(VkCommandBuffer command_buffer) {
           h4::Stamp(dfn, command_buffer, h4::kKDispatch, hs.cs_pipe, ctx,
                     x.group_count_x * x.group_count_y * x.group_count_z);
         } break;
+        case Command::kXps360DispatchIndirect:  // XPS360 cmaa2 h4 stamp
+          h4::Stamp(dfn, command_buffer, h4::kKDispatch, hs.cs_pipe, ctx, 0);
+          break;
         case Command::kVkCopyBuffer:
         case Command::kVkCopyBufferToImage:
         case Command::kVkCopyImage:

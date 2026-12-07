@@ -86,6 +86,7 @@ namespace shaders {
 #if XE_PLATFORM_PS5
 std::atomic<Xps360GuestOutputOverlay*> xps360_guest_output_overlay{nullptr};  // XPS360 ui4
 thread_local bool xps360_overlay_repaint = false;
+std::atomic<Xps360PaintOverlay*> xps360_paint_overlay{nullptr};  // XPS360 olay
 std::atomic<Xps360PaintHud*> xps360_paint_hud{nullptr};  // XPS360 gset
 #endif
 
@@ -1804,6 +1805,16 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
     xps360_hud->Xps360HudPrepare(draw_command_buffer,
                                  current_paint_submission_index);
   }
+  // XPS360 olay: the overlay's layer - prepared here, drawn after the picture.
+  Xps360PaintOverlay* const xps360_pov =
+      xps360_paint_overlay.load(std::memory_order_acquire);
+  if (xps360_pov) {
+    xps360_pov->Xps360OverlayPrepare(draw_command_buffer,
+                                     current_paint_submission_index);
+  }
+  VkImage xps360_ol_image = VK_NULL_HANDLE;
+  int32_t xps360_ol_x = 0, xps360_ol_y = 0;
+  uint32_t xps360_ol_w = 0, xps360_ol_h = 0;
 #endif
 #if XE_PLATFORM_PS5
   // XPS360 pq: standard (bilinear) or FSR 1 upscaling.
@@ -1817,6 +1828,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
 #if XE_PLATFORM_PS5
   // XPS360 fgen: copy a new real frame for the next pair; in the generated
   // paint, MihawkGen's frame is drawn instead (tagged guest frame 0).
+  if (guest_output_image) xps360_ol_image = guest_output_image->image();  // XPS360 olay
   if (guest_output_image && xps360_fg_) {
     guest_output_image =
         Xps360FgRecord(draw_command_buffer, std::move(guest_output_image),
@@ -1831,6 +1843,15 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
         paint_context_.swapchain_extent.height, max_framebuffer_extent.width,
         max_framebuffer_extent.height, guest_output_paint_config);
     if (guest_output_flow.effect_count) {
+#if XE_PLATFORM_PS5
+      // XPS360 olay: where the picture lands on the TV.
+      xps360_ol_x = guest_output_flow.output_x;
+      xps360_ol_y = guest_output_flow.output_y;
+      xps360_ol_w =
+          guest_output_flow.effect_output_sizes[guest_output_flow.effect_count - 1].first;
+      xps360_ol_h =
+          guest_output_flow.effect_output_sizes[guest_output_flow.effect_count - 1].second;
+#endif
       // Store the main target reference to the guest output image so it's not
       // destroyed while it's still potentially in use by main target painting
       // queued on the GPU.
@@ -2365,6 +2386,15 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
   }
 
 #if XE_PLATFORM_PS5
+  if (xps360_pov && xps360_ol_w && xps360_ol_h) {  // XPS360 olay: under the HUD
+    xps360_pov->Xps360OverlayDraw(
+        draw_command_buffer, paint_context_.swapchain_render_pass,
+        paint_context_.swapchain_extent.width,
+        paint_context_.swapchain_extent.height, current_paint_submission_index,
+        xps360_ol_image, xps360_ol_x, xps360_ol_y, xps360_ol_w, xps360_ol_h,
+        xps360_fg_generated_paint_,
+        guest_output_properties.frontbuffer_height);  // XPS360 crt
+  }
   if (xps360_hud) {  // XPS360 gset: on top of everything, TV resolution
     xps360_hud->Xps360HudDraw(
         draw_command_buffer, paint_context_.swapchain_render_pass,

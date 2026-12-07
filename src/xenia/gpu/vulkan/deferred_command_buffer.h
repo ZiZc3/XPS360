@@ -624,6 +624,14 @@ class DeferredCommandBuffer {
 
   // XPS360 h4 cmd label: what the next timed commands belong to (kind 1 = game
   // draw: VS / PS hash + vertex count; 2 = resolve: destination address).
+  // XPS360 cmaa2: vkCmdDispatchIndirect (the counts written by the GPU).
+  void CmdXps360DispatchIndirect(VkBuffer buffer, VkDeviceSize offset) {
+    auto& args = *reinterpret_cast<ArgsXps360DispatchIndirect*>(WriteCommand(
+        Command::kXps360DispatchIndirect, sizeof(ArgsXps360DispatchIndirect)));
+    args.buffer = buffer;
+    args.offset = offset;
+  }
+
   void CmdXps360H4(uint32_t kind, uint64_t a, uint64_t b, uint32_t count) {
     auto& args = *reinterpret_cast<ArgsXps360H4*>(
         WriteCommand(Command::kXps360H4, sizeof(ArgsXps360H4)));
@@ -801,6 +809,7 @@ class DeferredCommandBuffer {
     kXps360Ss,  // XPS360 ss d-command
     kXps360Ds2,  // XPS360 ds2 command
     kXps360H4,  // XPS360 h4 command
+    kXps360DispatchIndirect,  // XPS360 cmaa2 command
   };
 
   struct CommandHeader {
@@ -869,6 +878,11 @@ class DeferredCommandBuffer {
 
   struct ArgsXps360Ds2 {  // XPS360 ds2 args
     const void* out;  // const xps360_ds2::Out*
+  };
+
+  struct ArgsXps360DispatchIndirect {  // XPS360 cmaa2 args
+    VkBuffer buffer;
+    VkDeviceSize offset;
   };
 
   struct ArgsXps360H4 {  // XPS360 h4 args

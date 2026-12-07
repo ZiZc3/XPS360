@@ -95,6 +95,7 @@
 #include "xenia/ui/presenter.h"
 #include "xenia/ui/vulkan/vulkan_presenter.h"
 #include "xenia/ui/vulkan/xps360_pq.h"  // XPS360 pq (Picture rows, live)
+#include "xenia/ui/vulkan/vulkan_util.h"  // XPS360 olay (the layer images)
 
 namespace xe::kernel {
 KernelState* kernel_state();  // kernel_state.cc (XPS360 ui9)
@@ -129,6 +130,19 @@ DEFINE_int32(ps5_achievement_style, 1,
              "achievement of a game = platinum); the dashboard lists show "
              "trophies. Needs ps5_achievement_toast for the pop-ups.",
              "XPS360");
+// XPS360 olay (user: "the Xbox Guide looks scratchy in Renegade Ops"): a game
+// whose picture is not 16:9 (Renegade Ops 1024x720, Halo 3 1152x640) had the
+// Guide laid out at that width inside its picture and stretched unevenly to
+// the TV. Such games get the Guide (keyboard, toasts) in a 16:9 layer of its
+// own that the presenter draws over the picture at the TV's size. 16:9
+// pictures (1280x720, 2560x1440, 3840x2160) keep the Guide in the picture,
+// exactly as before.
+DEFINE_bool(ps5_overlay_layer, true,
+            "XPS360 olay: for a game whose picture is not 16:9, the Guide, "
+            "keyboard and toasts are drawn in their own 16:9 layer over the "
+            "picture at the TV's size (sharp, even proportions). 16:9 "
+            "pictures are not affected. false = always inside the picture.",
+            "XPS360");
 DEFINE_bool(ps5_overlay_60hz, true,
             "XPS360 xbla: the in-game Guide, keyboard and achievement toast "
             "repaint themselves once a display vblank (60 Hz) over the game's "
@@ -354,6 +368,8 @@ bool PqSetLive(const char* name, double v) {
   else if (n == "ps5_gamma") pq::SetGamma(v);
   else if (n == "ps5_upscale") pq::SetUpscale(i);
   else if (n == "ps5_aniso") pq::SetAniso(i);
+  else if (n == "ps5_deband") pq::SetDeband(i);  // XPS360 dbnd
+  else if (n == "ps5_crt") pq::SetCrt(i);        // XPS360 crt
   else return false;
   return true;
 }
@@ -366,6 +382,8 @@ void PqNow(const char* name, double* v) {
   else if (n == "ps5_gamma") *v = pq::Gamma();
   else if (n == "ps5_upscale") *v = pq::Upscale();
   else if (n == "ps5_aniso") *v = pq::Aniso();
+  else if (n == "ps5_deband") *v = pq::Deband();  // XPS360 dbnd
+  else if (n == "ps5_crt") *v = pq::Crt();        // XPS360 crt
 }
 void PictureChanged(const char* name) {
   if (auto* hook = xps360_picture_changed_hook.load()) hook(name);
@@ -447,11 +465,15 @@ std::string Duration(int64_t seconds) {
   return TF("{} h {} min", m / 60, m % 60);
 }
 
-class GameOverlay final : public vk::Xps360GuestOutputOverlay {
+class GameOverlay final : public vk::Xps360GuestOutputOverlay,
+                          public vk::Xps360PaintOverlay {  // XPS360 olay
  public:
   explicit GameOverlay(const Host& host) : host_(host) {}
 
   void StartThread() {
+    // XPS360 olay / crt: our paint hook (the layer, the CRT filter); it does
+    // nothing while neither is on.
+    vk::xps360_paint_overlay.store(this, std::memory_order_release);
     std::thread([this] { Loop(); }).detach();
     if (cvars::ps5_achievement_toast && cvars::ps5_achievement_toast_test > 0) {
       std::thread([this] {
@@ -605,14 +627,37 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
     const bool copy = driving_ && (fresh_frame || !have_frame_);
     const bool under = !fresh_frame && driving_ && have_frame_ &&
                        renderer_->frame() != kAnyTexture;
-    Draw(list_, width, height, fresh_frame || under, under);
-    if (list_.vertices.empty()) return false;
+    // XPS360 olay: a picture that is not 16:9 gets the overlay in its own
+    // 16:9 layer (the picture's height, its width made 16:9).
+    Layer* layer = nullptr;
+    const bool odd = cvars::ps5_overlay_layer &&
+                     uint64_t(width) * 9 != uint64_t(height) * 16;
+    if (odd) layer = LayerFor(image, (height * 16 / 9 + 1) & ~1u, height);
+    if (!layer) InvalidateLayer(image);  // drawn in the picture (or nothing)
+    const uint32_t draw_w = layer ? layer->width : width;
+    const uint32_t draw_h = layer ? layer->height : height;
+    Draw(list_, draw_w, draw_h, fresh_frame || under, under);
+    if (list_.vertices.empty()) {
+      InvalidateLayer(image);
+      return false;
+    }
     // XPS360 gkb: a repaint takes the backdrop too while it has none yet (a
     // game loading when the Guide / keyboard opened showed black, not its
     // frosted frame, until its next frame).
+    Renderer::LayerTarget target = {};
+    if (layer) {
+      target = {layer->image, layer->view, layer->version, layer->width,
+                layer->height};
+    }
     const bool ok = renderer_->Record(
         image, view, version, width, height, list_,
-        guide && (fresh_frame || !backdrop_taken_), copy);
+        guide && (fresh_frame || !backdrop_taken_), copy,
+        layer ? &target : nullptr);
+    if (layer) {
+      std::lock_guard<std::mutex> lock(layers_mutex_);
+      layer->valid = ok;
+      if (ok) last_layer_ = layer;
+    }
     backdrop_taken_ = guide;  // a new open takes it again
     if (ok && copy) have_frame_ = true;  // XPS360 xbla
     const double ms =
@@ -639,6 +684,128 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
     // Record of the next frame waits for this one (the presenter awaits the
     // handed fence first), so no lock is needed here.
     renderer_->Submit();
+  }
+
+  // ------------------------------------------------ XPS360 olay: the paint
+  // The paint thread (presenter), outside its swapchain pass: our in-pass
+  // renderer's uploads (its text atlas once).
+  void Xps360OverlayPrepare(VkCommandBuffer, uint64_t) override {
+    if (paint_failed_) return;
+    // Only when something will be drawn (the CRT filter or a layer).
+    if (!paint_r_ && !::xps360::pq::Crt()) {
+      std::lock_guard<std::mutex> lock(layers_mutex_);
+      bool any = false;
+      for (auto& l : layer_store_) any |= l->valid;
+      if (!any) return;
+    }
+    if (!paint_r_) {
+      auto r = std::make_unique<Renderer>(host_.device, false);
+      if (!r->Initialize()) {
+        XELOGE("XPS360 olay: paint renderer could not start - no overlay layer");
+        paint_failed_ = true;
+        return;
+      }
+      paint_r_ = std::move(r);
+    }
+    paint_r_->UploadNow();
+  }
+  // Inside the swapchain pass after the picture: the layer of the guest
+  // image being painted (a generated paint: the newest real one) over the
+  // picture's rectangle on the TV.
+  void Xps360OverlayDraw(VkCommandBuffer cmd, VkRenderPass pass, uint32_t sw,
+                         uint32_t sh, uint64_t submission, VkImage guest_image,
+                         int32_t x, int32_t y, uint32_t w, uint32_t h,
+                         bool generated, uint32_t guest_height) override {
+    if (!paint_r_ || !w || !h) return;
+    // XPS360 crt: under the overlay; not while the Guide / keyboard / a toast
+    // is up (in a 16:9 game they are in the picture).
+    const int crt = ::xps360::pq::Crt();
+    if (crt && !active_.load(std::memory_order_relaxed) && guest_height) {
+      uint32_t lines = guest_height;
+      if (lines > 800) lines = uint32_t(std::lround(lines / std::round(lines / 720.0)));
+      // XPS360 crt2: a whole number of TV pixels a line, so every scanline
+      // is the same (3.38 px - Halo 3's 640 lines on 4K - drifted into a
+      // wavy pattern); at least 2.
+      float period = std::max(2.0f, std::round(float(h) / float(lines)));
+      crt_list_.Clear();
+      Vertex* q = crt_list_.AddQuad(kAnyTexture);
+      const float x0 = float(x), y0 = float(y), x1 = float(x + int32_t(w)),
+                  y1 = float(y + int32_t(h));
+      const float px[6] = {x0, x1, x1, x0, x1, x0};
+      const float py[6] = {y0, y0, y1, y0, y1, y1};
+      const float pu[6] = {0, 1, 1, 0, 1, 0};
+      const float pv[6] = {0, 0, 1, 0, 1, 1};
+      for (int i = 0; i < 6; ++i) {
+        Vertex& v = q[i];
+        v = {};
+        v.x = px[i];
+        v.y = py[i];
+        v.u = pu[i];
+        v.v = pv[i];
+        v.rgba = 0xFFFFFFFFu;
+        v.kind = kCrt;
+        v.p[0] = period;
+        v.p[1] = crt == 2 ? 0.45f : 0.25f;  // scanline darkness
+        v.p[2] = crt == 2 ? 0.35f : 0.18f;  // corners
+        v.p[3] = y0;
+      }
+      if (paint_r_->DrawInPass(cmd, pass, sw, sh, crt_list_, submission * 2 + 1) &&
+          !crt_logged_) {
+        crt_logged_ = true;
+        XELOGI("XPS360 crt: CRT filter {} - {} lines, {:.2f} TV px a line, over "
+               "{},{} {}x{}", crt == 2 ? "strong" : "light", lines, period, x, y, w, h);
+      }
+    }
+    VkImageView view = VK_NULL_HANDLE;
+    uint32_t lw = 0, lh = 0;
+    {
+      std::lock_guard<std::mutex> lock(layers_mutex_);
+      const Layer* use = nullptr;
+      for (const auto& l : layer_store_) {
+        if (l->game == guest_image && l->valid) use = l.get();
+      }
+      if (!use && generated && last_layer_ && last_layer_->valid) use = last_layer_;
+      if (!use) return;
+      view = use->view;
+      lw = use->width;
+      lh = use->height;
+    }
+    TextureId tex = kAnyTexture;
+    for (const auto& [v, id] : paint_tex_) {
+      if (v == view) tex = id;
+    }
+    if (tex == kAnyTexture) {
+      tex = paint_r_->AddExternalTexture(view, int(lw), int(lh));
+      if (tex == kAnyTexture) return;
+      paint_tex_.push_back({view, tex});
+    }
+    paint_list_.Clear();
+    Vertex* q = paint_list_.AddQuad(tex);
+    const float x0 = float(x), y0 = float(y), x1 = float(x + int32_t(w)),
+                y1 = float(y + int32_t(h));
+    const float px[6] = {x0, x1, x1, x0, x1, x0};
+    const float py[6] = {y0, y0, y1, y0, y1, y1};
+    const float pu[6] = {0, 1, 1, 0, 1, 0};
+    const float pv[6] = {0, 0, 1, 0, 1, 1};
+    for (int i = 0; i < 6; ++i) {
+      Vertex& v = q[i];
+      v = {};
+      v.x = px[i];
+      v.y = py[i];
+      v.u = pu[i];
+      v.v = pv[i];
+      v.rgba = 0xFFFFFFFFu;
+      v.kind = kPremul;
+    }
+    // Ring slots: the layer even, the CRT odd (one paint uses both).
+    if (paint_r_->DrawInPass(cmd, pass, sw, sh, paint_list_, submission * 2)) {
+      ++layer_paints_;
+      if (!layer_logged_) {
+        layer_logged_ = true;
+        XELOGI("XPS360 olay: overlay layer {}x{} drawn over the picture at "
+               "{},{} {}x{} on the {}x{} TV", lw, lh, x, y, w, h, sw, sh);
+      }
+    }
   }
 
  private:
@@ -730,6 +897,13 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
     active_.store(on);
     vk::xps360_guest_output_overlay.store(on ? this : nullptr,
                                           std::memory_order_release);
+    // XPS360 olay: the paint draws our layer only while we are on; an old
+    // layer is never shown again after we turned off.
+    if (!on) {
+      std::lock_guard<std::mutex> lock(layers_mutex_);
+      for (auto& l : layer_store_) l->valid = false;
+    }
+    // XPS360 crt: the paint hook stays (StartThread): CRT with the Guide off.
   }
 
   // ------------------------------------------------ the overlay thread
@@ -1346,7 +1520,7 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
     switch (cat) {
       case kCatPicture: {
         pq_choice("ps5_aa", "Anti-aliasing", "Smooths jagged edges.",
-                  {"Off", "FXAA", "SMAA"}, {});
+                  {"Off", "CMAA2", "SMAA", "SMAA Ultra"}, {});  // XPS360 cmaa2, smu
         pq_choice("ps5_cas", "Sharpening (CAS)",
                   "AMD FidelityFX CAS: a crisper picture.", {"Off", "On"}, {});
         pq_slider("ps5_cas_strength", "Sharpening strength",
@@ -1376,7 +1550,11 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
                   "How the picture is scaled up to the TV. FSR 1 keeps edges "
                   "clean; Sharpening is a separate row. NVIDIA NIS sharpens "
                   "as it scales, at the Sharpening strength.",
-                  {"Bilinear", "FSR 1", "NVIDIA NIS"}, {});
+                  {"Bilinear", "FSR 1", "NVIDIA NIS", "Snapdragon GSR"}, {});  // XPS360 sgsr
+        // XPS360 crt (off by default). Debanding: the Performance page.
+        pq_choice("ps5_crt", "CRT filter",
+                  "Scanlines and darker corners, like an old TV.",
+                  {"Off", "Light", "Strong"}, {});
         pq_choice("ps5_aniso", "Texture filtering",
                   "Sharper ground and walls at an angle. Shows when you go "
                   "back to the game (the game has to draw).",
@@ -1424,6 +1602,9 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
           r.key = "ps5_perf_overlay_game";
           r.toml = std::to_string(r.value);
         }
+        // XPS360 dbnd (user: in Performance, it has room).
+        pq_choice("ps5_deband", "Debanding",
+                  "Smooths colour stripes in skies, fog and glow.", {"Off", "On"}, {});
         break;
       }
       case kCatController: {
@@ -2586,6 +2767,85 @@ class GameOverlay final : public vk::Xps360GuestOutputOverlay {
  private:
   Host host_;
   const Clock::time_point started_ = Clock::now();
+  // XPS360 olay: the overlay's own 16:9 layers, one per guest image (the
+  // presenter's mailbox) so a layer always matches the frame painted with it.
+  struct Layer {
+    VkImage game = VK_NULL_HANDLE;  // the guest image it belongs to
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    uint32_t width = 0, height = 0;
+    uint64_t version = 0;
+    bool valid = false;  // holds this frame's overlay
+  };
+  static constexpr size_t kMaxLayers = 8;
+  std::mutex layers_mutex_;  // layer_store_, each valid, last_layer_ (paint thread)
+  std::vector<std::unique_ptr<Layer>> layer_store_;  // never shrinks (kMaxLayers)
+  Layer* last_layer_ = nullptr;
+  uint64_t layer_serial_ = 0;
+  // Paint thread only.
+  std::unique_ptr<Renderer> paint_r_;
+  bool paint_failed_ = false, layer_logged_ = false;
+  DrawList paint_list_;
+  DrawList crt_list_;        // XPS360 crt
+  bool crt_logged_ = false;  // XPS360 crt
+  std::vector<std::pair<VkImageView, TextureId>> paint_tex_;
+  uint64_t layer_paints_ = 0;
+
+  // Record (mutex_ held): the layer for |game| at |w| x |h| (made once; a
+  // guest image of another size gets a new one, up to kMaxLayers).
+  Layer* LayerFor(VkImage game, uint32_t w, uint32_t h) {
+    std::lock_guard<std::mutex> lock(layers_mutex_);
+    for (auto& l : layer_store_) {
+      if (l->game == game && l->width == w && l->height == h) return l.get();
+    }
+    if (layer_store_.size() >= kMaxLayers) return nullptr;  // in the picture then
+    auto l = std::make_unique<Layer>();
+    l->game = game;
+    l->width = w;
+    l->height = h;
+    l->version = ++layer_serial_ + (uint64_t(1) << 40);
+    const auto& dfn = host_.device->functions();
+    const VkDevice dev = host_.device->device();
+    VkImageCreateInfo ic = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ic.imageType = VK_IMAGE_TYPE_2D;
+    ic.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ic.extent = {w, h, 1};
+    ic.mipLevels = 1;
+    ic.arrayLayers = 1;
+    ic.samples = VK_SAMPLE_COUNT_1_BIT;
+    ic.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ic.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ic.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ic.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (!vk::util::CreateDedicatedAllocationImage(
+            host_.device, ic, vk::util::MemoryPurpose::kDeviceLocal, l->image,
+            l->memory)) {
+      XELOGE("XPS360 olay: no {}x{} overlay layer - drawn in the picture", w, h);
+      return nullptr;
+    }
+    VkImageViewCreateInfo vc = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vc.image = l->image;
+    vc.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vc.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vc.subresourceRange = vk::util::InitializeSubresourceRange();
+    if (dfn.vkCreateImageView(dev, &vc, nullptr, &l->view) != VK_SUCCESS) {
+      dfn.vkDestroyImage(dev, l->image, nullptr);
+      dfn.vkFreeMemory(dev, l->memory, nullptr);
+      return nullptr;
+    }
+    XELOGI("XPS360 olay: overlay layer {}x{} made for a picture that is not 16:9 "
+           "({} layers)", w, h, layer_store_.size() + 1);
+    layer_store_.push_back(std::move(l));
+    return layer_store_.back().get();
+  }
+  void InvalidateLayer(VkImage game) {
+    std::lock_guard<std::mutex> lock(layers_mutex_);
+    for (auto& l : layer_store_) {
+      if (l->game == game) l->valid = false;
+    }
+  }
+
   std::mutex mutex_;  // everything below, and the renderer's Record
   std::unique_ptr<Renderer> renderer_;
   bool ready_ = false, init_failed_ = false;

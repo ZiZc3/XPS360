@@ -36,6 +36,9 @@
 #pragma clang diagnostic pop
 #include "xenia/ui/vulkan/nis/xps360_nis_spv.h"
 #include "xenia/ui/vulkan/nis/xps360_nis_sharpen_spv.h"  // XPS360 nisfix
+// XPS360 sgsr: Qualcomm Snapdragon Game Super Resolution 1 (BSD-3-Clause,
+// ui/vulkan/sgsr/LICENSE.txt), a compute pass in the NIS slot.
+#include "xenia/ui/vulkan/sgsr/xps360_sgsr_spv.h"
 
 DEFINE_int32(ps5_aniso, 16,
              "XPS360 pq: anisotropic filtering forced on the game's textures: "
@@ -49,11 +52,13 @@ DEFINE_int32(ps5_aniso_game, -1,
              "XPS360");
 DEFINE_int32(ps5_aa, 2,
              "XPS360 pq: anti-aliasing on the game's picture at its own size "
-             "(never on the Guide / toasts): 0 = off, 1 = FXAA, 2 = SMAA.",
+             "(never on the Guide / toasts): 0 = off, 1 = Intel CMAA 2 (FXAA "
+             "before v1.5), 2 = SMAA, 3 = SMAA Ultra.",
              "XPS360");
 DEFINE_int32(ps5_aa_game, -1,
              "XPS360 pq: this game's anti-aliasing (for a game's toml): -1 = as "
-             "all games (ps5_aa), 0 = off, 1 = FXAA, 2 = SMAA.",
+             "all games (ps5_aa), 0 = off, 1 = Intel CMAA 2, 2 = SMAA, 3 = SMAA "
+             "Ultra.",
              "XPS360");
 DEFINE_bool(ps5_cas, true,
             "XPS360 pq: AMD FidelityFX CAS sharpening of the game's picture at "
@@ -82,7 +87,10 @@ DEFINE_int32(ps5_upscale, 0,
              "XPS360 pq: how the game's picture is scaled to the TV: 0 = "
              "standard (bilinear), 1 = AMD FidelityFX Super Resolution 1 (EASU; "
              "sharpening is CAS's alone, see ps5_fsr_rcas), 2 = NVIDIA Image "
-             "Scaling (NIS; its sharpness is the CAS strength, no CAS on top).",
+             "Scaling (NIS; its sharpness is the CAS strength, no CAS on top), "
+             "3 = Snapdragon Game Super Resolution (SGSR 1: edges only, plain "
+             "bilinear elsewhere; its edge sharpness follows the Sharpening "
+             "strength).",
              "XPS360");
 // XPS360 nisfix ("a lot of pixels in the background after NIS"): NVScaler
 // sharpens with taps of the GAME's pixels, so on a 720p game every texel it
@@ -113,6 +121,19 @@ DEFINE_double(ps5_nis_sharpen_scale, 0.5,
               "x this (0.5: 50 % -> NVIDIA's 0.25; 1.0 = the first NIS "
               "builds, sharper but more shimmer on a 720p game).",
               "XPS360");
+// XPS360 sgsr2 (user: "make sure it has no pixels like 720p FSR / NIS"):
+// SGSR decides edge / no edge once per GAME pixel; at 720p -> 4K (3.3x) that
+// block showed as steps along curved edges (Halo 3 logo, 4K crops). SGSR is
+// made for up to 2x, so it scales at most this much in one step, then a
+// second step reaches the TV's size.
+DEFINE_double(ps5_sgsr_max_scale, 2.0,
+              "XPS360 sgsr2: Snapdragon GSR scales at most this much in one "
+              "step (Qualcomm's range; 16 = straight to the TV, A/B tests).",
+              "XPS360");
+DEFINE_int32(ps5_sgsr_stage2, 0,
+             "XPS360 sgsr2: the second step to the TV's size: 0 = smooth "
+             "(bilinear), 1 = Snapdragon GSR again (no extra sharpening).",
+             "XPS360");
 DEFINE_bool(ps5_fsr_rcas, false,
             "XPS360 pqlive: FSR 1's own RCAS sharpening after the upscale while "
             "CAS is off and no overlay is up (the first pq builds did this; off "
@@ -120,8 +141,24 @@ DEFINE_bool(ps5_fsr_rcas, false,
             "XPS360");
 DEFINE_int32(ps5_upscale_game, -1,
              "XPS360 pq: this game's upscaling (for a game's toml): -1 = as all "
-             "games (ps5_upscale), 0 = standard, 1 = FSR 1, 2 = NVIDIA NIS.",
+             "games (ps5_upscale), 0 = standard, 1 = FSR 1, 2 = NVIDIA NIS, "
+             "3 = Snapdragon GSR.",
              "XPS360");
+// XPS360 dbnd / crt (v1.5, both off by default).
+DEFINE_int32(ps5_deband, 0,
+             "XPS360 dbnd: debanding on the game's picture (0 off, 1 on): smooth "
+             "colour fades (skies, fog, glow) where the game shows stripes; "
+             "edges and texture detail are kept.",
+             "XPS360");
+DEFINE_int32(ps5_deband_game, -1,
+             "XPS360 dbnd: this game's debanding (-1 = as all games).", "XPS360");
+DEFINE_int32(ps5_crt, 0,
+             "XPS360 crt: CRT filter on the TV picture (0 off, 1 light, 2 "
+             "strong): scanlines on the game's lines and darker corners. Not on "
+             "the Guide.",
+             "XPS360");
+DEFINE_int32(ps5_crt_game, -1,
+             "XPS360 crt: this game's CRT filter (-1 = as all games).", "XPS360");
 DEFINE_bool(ps5_pq_test, false,
             "XPS360 pq test tool: /data/xps360/pq.cmd (live changes, shots, "
             "crops of the TV picture; the swapchain is made copyable), and "
@@ -132,7 +169,8 @@ namespace xps360::pq {
 namespace {
 constexpr int kUnset = -1;
 std::atomic<int> g_live_aniso{kUnset}, g_live_aa{kUnset}, g_live_cas{kUnset},
-    g_live_strength{kUnset}, g_live_gamma_milli{kUnset}, g_live_upscale{kUnset};
+    g_live_strength{kUnset}, g_live_gamma_milli{kUnset}, g_live_upscale{kUnset},
+    g_live_deband{kUnset}, g_live_crt{kUnset};  // XPS360 dbnd, crt
 
 int Pick(int live, int game, int all) {
   if (live != kUnset) return live;
@@ -150,7 +188,7 @@ int Aniso() {
 int Aa() {
   return std::clamp(Pick(g_live_aa.load(std::memory_order_relaxed),
                          cvars::ps5_aa_game, cvars::ps5_aa),
-                    0, 2);
+                    0, 3)  /* XPS360 smu: 3 = SMAA Ultra */;
 }
 bool Cas() {
   return Pick(g_live_cas.load(std::memory_order_relaxed), cvars::ps5_cas_game,
@@ -172,11 +210,25 @@ double Gamma() {
 int Upscale() {
   return std::clamp(Pick(g_live_upscale.load(std::memory_order_relaxed),
                          cvars::ps5_upscale_game, cvars::ps5_upscale),
-                    0, 2);  // XPS360 nis: 2 = NVIDIA NIS
+                    0, 3);  // XPS360 nis: 2 = NVIDIA NIS; sgsr: 3 = Snapdragon GSR
 }
 
+// XPS360 dbnd / crt.
+int Deband() {
+  return std::clamp(Pick(g_live_deband.load(std::memory_order_relaxed),
+                         cvars::ps5_deband_game, cvars::ps5_deband),
+                    0, 1);
+}
+int Crt() {
+  return std::clamp(Pick(g_live_crt.load(std::memory_order_relaxed),
+                         cvars::ps5_crt_game, cvars::ps5_crt),
+                    0, 2);
+}
+void SetDeband(int value) { g_live_deband.store(std::clamp(value, 0, 1)); }
+void SetCrt(int value) { g_live_crt.store(std::clamp(value, 0, 2)); }
+
 void SetAniso(int value) { g_live_aniso.store(value > 0 ? 16 : 0); }
-void SetAa(int value) { g_live_aa.store(std::clamp(value, 0, 2)); }
+void SetAa(int value) { g_live_aa.store(std::clamp(value, 0, 3)); }  // XPS360 smu
 void SetCas(bool on) { g_live_cas.store(on ? 1 : 0); }
 void SetCasStrength(int percent) {
   g_live_strength.store(std::clamp(percent, 0, 100));
@@ -185,7 +237,7 @@ void SetGamma(double gamma) {
   if (!(gamma > 0.0)) gamma = 1.0;
   g_live_gamma_milli.store(int(std::lround(std::clamp(gamma, 0.8, 1.4) * 1000.0)));
 }
-void SetUpscale(int value) { g_live_upscale.store(std::clamp(value, 0, 2)); }
+void SetUpscale(int value) { g_live_upscale.store(std::clamp(value, 0, 3)); }
 void ResetLive() {
   g_live_aniso.store(kUnset);
   g_live_aa.store(kUnset);
@@ -193,17 +245,26 @@ void ResetLive() {
   g_live_strength.store(kUnset);
   g_live_gamma_milli.store(kUnset);
   g_live_upscale.store(kUnset);
+  g_live_deband.store(kUnset);  // XPS360 dbnd
+  g_live_crt.store(kUnset);     // XPS360 crt
 }
 
 std::string Describe() {
-  static const char* const kAa[3] = {"off", "FXAA", "SMAA"};
-  static const char* const kUp[3] = {"standard scaling", "FSR 1",
-                                     "NVIDIA NIS"};  // XPS360 nis
+  static const char* const kAa[4] = {"off", "CMAA2", "SMAA",
+                                     "SMAA Ultra"};  // XPS360 cmaa2, smu
+  static const char* const kUp[4] = {"standard scaling", "FSR 1",
+                                     "NVIDIA NIS",  // XPS360 nis
+                                     "Snapdragon GSR"};  // XPS360 sgsr
   char b[160];
   std::snprintf(b, sizeof(b), "AF %s, AA %s, CAS %s, gamma %.2f, %s",
                 Aniso() ? "16x" : "game's", kAa[Aa()],
                 Cas() ? (std::to_string(CasStrength()) + " %").c_str() : "off",
                 Gamma(), kUp[Upscale()]);
+  if (Deband()) std::strncat(b, ", deband", sizeof(b) - std::strlen(b) - 1);  // XPS360 dbnd
+  if (Crt()) {  // XPS360 crt
+    std::strncat(b, Crt() == 2 ? ", CRT strong" : ", CRT light",
+                 sizeof(b) - std::strlen(b) - 1);
+  }
   return b;
 }
 
@@ -246,10 +307,14 @@ std::string TestTick() {
       else if (k == "cas_strength") SetCasStrength(int(v));
       else if (k == "gamma") SetGamma(v);
       else if (k == "upscale") SetUpscale(int(v));
+      else if (k == "deband") SetDeband(int(v));  // XPS360 dbnd
+      else if (k == "crt") SetCrt(int(v));        // XPS360 crt
       else if (k == "rcas") cvars::ps5_fsr_rcas = v != 0;  // XPS360 pqlive
       else if (k == "nis_direct") cvars::ps5_nis_direct = v != 0;  // XPS360 nisfix
       else if (k == "nis_tv_sharpen") cvars::ps5_nis_tv_sharpen = v != 0;
       else if (k == "nis_sharpen_scale") cvars::ps5_nis_sharpen_scale = v;  // XPS360 shimmer
+      else if (k == "sgsr_max") cvars::ps5_sgsr_max_scale = v;  // XPS360 sgsr2
+      else if (k == "sgsr_stage2") cvars::ps5_sgsr_stage2 = int(v);
       XELOGI("XPS360 pq: test set {} {} -> {}", k, v, Describe());
     } else if (std::strncmp(line, "reset", 5) == 0) {
       ResetLive();
@@ -326,6 +391,18 @@ struct Nis {
   VkImageView tmp_view = VK_NULL_HANDLE;
   uint32_t tmp_w = 0, tmp_h = 0;
   uint64_t tmp_sub = 0;
+  // XPS360 sgsr: Snapdragon GSR 1 in this slot (the same layout and sets:
+  // bindings 0-2, its own 32 bytes of push constants), straight to the
+  // TV's size; no NVSharpen after it. Set by PaintConfig.
+  VkPipeline sgsr_pipeline = VK_NULL_HANDLE;
+  bool sgsr = false;
+  float sgsr_edge_sharpness = 1.0f;
+  // XPS360 sgsr2: the middle image (at most ps5_sgsr_max_scale x the game).
+  VkImage mid = VK_NULL_HANDLE;
+  VkDeviceMemory mid_memory = VK_NULL_HANDLE;
+  VkImageView mid_view = VK_NULL_HANDLE;
+  uint32_t mid_w = 0, mid_h = 0;
+  uint64_t mid_sub = 0;
 };
 Nis g_nis;
 
@@ -336,6 +413,11 @@ void NisRelease(const VulkanDevice* device) {
   const VkDevice d = device->device();
   util::DestroyAndNullHandle(dfn.vkDestroyPipeline, d, n.pipeline);
   util::DestroyAndNullHandle(dfn.vkDestroyPipeline, d, n.sharpen_pipeline);
+  util::DestroyAndNullHandle(dfn.vkDestroyPipeline, d, n.sgsr_pipeline);  // XPS360 sgsr
+  util::DestroyAndNullHandle(dfn.vkDestroyImageView, d, n.mid_view);  // XPS360 sgsr2
+  util::DestroyAndNullHandle(dfn.vkDestroyImage, d, n.mid);
+  util::DestroyAndNullHandle(dfn.vkFreeMemory, d, n.mid_memory);
+  n.mid_w = n.mid_h = 0;
   util::DestroyAndNullHandle(dfn.vkDestroyImageView, d, n.tmp_view);
   util::DestroyAndNullHandle(dfn.vkDestroyImage, d, n.tmp);
   util::DestroyAndNullHandle(dfn.vkFreeMemory, d, n.tmp_memory);
@@ -430,7 +512,8 @@ bool NisCreate(const VulkanDevice* device) {
   };
   if (!make(kXps360NisSpv, sizeof(kXps360NisSpv), n.pipeline) ||
       !make(kXps360NisSharpenSpv, sizeof(kXps360NisSharpenSpv),
-            n.sharpen_pipeline)) {
+            n.sharpen_pipeline) ||
+      !make(kXps360SgsrSpv, sizeof(kXps360SgsrSpv), n.sgsr_pipeline)) {  // XPS360 sgsr
     return false;
   }
 
@@ -514,11 +597,12 @@ bool NisCreate(const VulkanDevice* device) {
 // Before PaintConfig: makes NIS's objects the first time NIS is chosen.
 void NisInit(const VulkanDevice* device) {
   Nis& n = g_nis;
-  if (n.tried || ::xps360::pq::Upscale() != 2) return;
+  // XPS360 sgsr: Snapdragon GSR (3) uses this slot's objects too.
+  if (n.tried || ::xps360::pq::Upscale() < 2) return;
   n.tried = true;
   n.ok = NisCreate(device);
   if (n.ok) {
-    XELOGI("XPS360 nis: NVIDIA Image Scaling ready (NVScaler, compute)");
+    XELOGI("XPS360 nis: NVIDIA Image Scaling + Snapdragon GSR ready (compute)");
   } else {
     NisRelease(device);
     XELOGE("XPS360 nis: NVIDIA Image Scaling could not be set up - standard "
@@ -585,7 +669,7 @@ void NisRecord(const VulkanDevice* device, VkCommandBuffer cb,
 
   // XPS360 nisfix: sharpening at the TV's size - NVScaler (scale only) into
   // |tmp|, then NVSharpen |tmp| -> |dst|. Else NVScaler alone into |dst|.
-  const bool two = n.tv_sharpen && n.sharpness > 0.0f;
+  const bool two = n.tv_sharpen && n.sharpness > 0.0f && !n.sgsr;  // XPS360 sgsr: one pass
   if (two && (n.tmp_w != dst_w || n.tmp_h != dst_h || !n.tmp)) {
     if (n.tmp && n.tmp_sub > completed) await(n.tmp_sub);
     util::DestroyAndNullHandle(dfn.vkDestroyImageView, d, n.tmp_view);
@@ -673,6 +757,99 @@ void NisRecord(const VulkanDevice* device, VkCommandBuffer cb,
                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0,
                            nullptr, sharpen_tv ? 2 : 1, ib);
 
+  if (n.sgsr) {
+    // XPS360 sgsr: Snapdragon GSR 1, the game's frame -> the TV's size.
+    // XPS360 sgsr2: in steps of at most ps5_sgsr_max_scale (see the cvar).
+    const double max_scale = std::max(1.0, double(cvars::ps5_sgsr_max_scale));
+    const uint32_t mw = std::min(dst_w, uint32_t(std::lround(src_w * max_scale)));
+    const uint32_t mh = std::min(dst_h, uint32_t(std::lround(src_h * max_scale)));
+    bool staged = mw < dst_w || mh < dst_h;
+    if (staged && (n.mid_w != mw || n.mid_h != mh || !n.mid)) {
+      if (n.mid && n.mid_sub > completed) await(n.mid_sub);
+      util::DestroyAndNullHandle(dfn.vkDestroyImageView, d, n.mid_view);
+      util::DestroyAndNullHandle(dfn.vkDestroyImage, d, n.mid);
+      util::DestroyAndNullHandle(dfn.vkFreeMemory, d, n.mid_memory);
+      n.mid_w = n.mid_h = 0;
+      VkImageCreateInfo ti = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+      ti.imageType = VK_IMAGE_TYPE_2D;
+      ti.format = VulkanPresenter::kGuestOutputFormat;
+      ti.extent = {mw, mh, 1};
+      ti.mipLevels = 1;
+      ti.arrayLayers = 1;
+      ti.samples = VK_SAMPLE_COUNT_1_BIT;
+      ti.tiling = VK_IMAGE_TILING_OPTIMAL;
+      ti.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+      ti.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+      ti.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      if (util::CreateDedicatedAllocationImage(device, ti,
+                                               util::MemoryPurpose::kDeviceLocal,
+                                               n.mid, n.mid_memory)) {
+        VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = n.mid;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = ti.format;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        if (dfn.vkCreateImageView(d, &vi, nullptr, &n.mid_view) == VK_SUCCESS) {
+          n.mid_w = mw;
+          n.mid_h = mh;
+        }
+      }
+      XELOGI("XPS360 sgsr2: middle image {}x{} {}", mw, mh,
+             n.mid_w ? "made" : "FAILED - one step");
+    }
+    staged = staged && n.mid_w;
+    struct Push {
+      float viewport[4];
+      float dst[2];
+      float edge_sharpness;
+      float edge_threshold;
+    };
+    static_assert(sizeof(Push) == 32, "SGSR push constants");
+    auto run = [&](VkDescriptorSet set, uint32_t in_w, uint32_t in_h, uint32_t out_w,
+                   uint32_t out_h, float sharpness, float threshold) {
+      const Push push = {{1.0f / float(in_w), 1.0f / float(in_h), float(in_w), float(in_h)},
+                         {float(out_w), float(out_h)},
+                         sharpness,
+                         threshold};
+      dfn.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, n.sgsr_pipeline);
+      dfn.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, n.layout, 0, 1,
+                                  &set, 0, nullptr);
+      dfn.vkCmdPushConstants(cb, n.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                             sizeof(push), &push);
+      dfn.vkCmdDispatch(cb, (out_w + 7) / 8, (out_h + 7) / 8, 1);
+    };
+    if (!staged) {
+      run(n.sets[slot], src_w, src_h, dst_w, dst_h, n.sgsr_edge_sharpness,
+          8.0f / 255.0f);
+    } else {
+      // Game -> middle (SGSR), then middle -> TV: bilinear (an edge
+      // threshold nothing reaches) or SGSR with no extra sharpening.
+      write_set(n.sets[slot], src_view, n.mid_view);
+      write_set(n.sharpen_sets[slot], n.mid_view, dst_view);
+      VkImageMemoryBarrier mb2 = ib[2];
+      mb2.srcAccessMask = 0;
+      mb2.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+      mb2.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      mb2.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+      mb2.image = n.mid;
+      dfn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                               0, nullptr, 1, &mb2);
+      run(n.sets[slot], src_w, src_h, mw, mh, n.sgsr_edge_sharpness, 8.0f / 255.0f);
+      mb2.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+      mb2.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+      mb2.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+      mb2.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      dfn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                               0, nullptr, 1, &mb2);
+      const bool sgsr_again = cvars::ps5_sgsr_stage2 == 1;
+      run(n.sharpen_sets[slot], mw, mh, dst_w, dst_h, 1.0f,
+          sgsr_again ? 8.0f / 255.0f : 1.0e9f);
+      n.mid_sub = sub;
+    }
+  } else {
   // With the TV-size sharpen, NVScaler only scales.
   const float scaler_sharpness = sharpen_tv ? 0.0f : n.sharpness;
   NISConfig config = {};
@@ -715,6 +892,7 @@ void NisRecord(const VulkanDevice* device, VkCommandBuffer cb,
     dfn.vkCmdDispatch(cb, (dst_w + 31) / 32, (dst_h + 31) / 32, 1);
     n.tmp_sub = sub;
   }
+  }  // XPS360 sgsr: else (NVIDIA NIS)
 
   ib[0].srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
   ib[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -744,8 +922,10 @@ void PaintConfig(Presenter::GuestOutputPaintConfig& config, uint32_t fb_w,
   const bool fsr = up == 1 && upscaling;
   // XPS360 nis: NVScaler only scales up (never down along an axis); with no
   // real upscale (1:1) or if NIS could not be set up, the standard path below.
-  const bool nis = up == 2 && upscaling && fb_w <= out_w && fb_h <= out_h &&
-                   g_nis.ok;
+  // XPS360 sgsr: Snapdragon GSR (3) takes the same compute slot.
+  const bool nis = (up == 2 || up == 3) && upscaling && fb_w <= out_w &&
+                   fb_h <= out_h && g_nis.ok;
+  const bool sgsr = nis && up == 3;
   const bool overlay = overlay_drawn.load(std::memory_order_relaxed);
   const bool tv_cas = ::xps360::pq::Cas() && !overlay;
   const float sharpness = float(::xps360::pq::CasStrength()) / 100.0f;
@@ -761,6 +941,10 @@ void PaintConfig(Presenter::GuestOutputPaintConfig& config, uint32_t fb_w,
         std::clamp(double(cvars::ps5_nis_sharpen_scale), 0.0, 1.0);
     g_nis.sharpness = tv_cas ? float(sharpness * nis_scale) : 0.0f;
     g_nis.tv_sharpen = cvars::ps5_nis_tv_sharpen;  // XPS360 nisfix
+    // XPS360 sgsr: its edge sharpness 1.0 (no sharpening; the edges still
+    // come out clean) .. 2.0 (Qualcomm's default) by the Sharpening strength.
+    g_nis.sgsr = sgsr;
+    g_nis.sgsr_edge_sharpness = tv_cas ? 1.0f + sharpness : 1.0f;
   } else if (fsr) {
     config.SetEffect(Effect::kFsr);
     // RCAS: 0 stops = strongest, 2 = none to see (AMD); 50 % -> 1 stop.
@@ -780,15 +964,21 @@ void PaintConfig(Presenter::GuestOutputPaintConfig& config, uint32_t fb_w,
                     (tv_cas ? strength << 3 : 0) | (nis ? 1 << 12 : 0) |
                     (up == 2 && !g_nis.ok ? 1 << 13 : 0) |
                     (nis && cvars::ps5_nis_direct ? 1 << 14 : 0) |  // XPS360 nisfix
-                    (nis && cvars::ps5_nis_tv_sharpen ? 1 << 15 : 0);
+                    (nis && cvars::ps5_nis_tv_sharpen ? 1 << 15 : 0) |
+                    (sgsr ? 1 << 16 : 0);  // XPS360 sgsr
   if (state != logged) {
     logged = state;
     XELOGI("XPS360 pq: TV picture {}x{} -> {}x{}: {}{}", fb_w, fb_h, out_w,
            out_h,
-           nis ? (tv_cas ? "NVIDIA NIS (sharpness" : "NVIDIA NIS (no sharpening)")
+           sgsr ? (tv_cas ? "Snapdragon GSR (edge sharpness" : "Snapdragon GSR (edge sharpness 1.00")
+           : nis ? (tv_cas ? "NVIDIA NIS (sharpness" : "NVIDIA NIS (no sharpening)")
            : fsr ? (rcas ? "FSR 1 EASU + RCAS" : "FSR 1 EASU (no RCAS)")
                  : (tv_cas ? "CAS at the TV's size" : "bilinear"),
-           nis ? (tv_cas ? fmt::format(" {} % = NVIDIA {:.2f})", strength,
+           sgsr ? fmt::format("{}), straight to the TV's size",
+                              tv_cas ? fmt::format(" {:.2f} = {} %",
+                                                   g_nis.sgsr_edge_sharpness, strength)
+                                     : std::string())
+           : nis ? (tv_cas ? fmt::format(" {} % = NVIDIA {:.2f})", strength,
                                        g_nis.sharpness)
                          : std::string()) +
                      // XPS360 nisfix: one pass to the TV, or 2x + bilinear
@@ -882,7 +1072,7 @@ std::string FlowText(const Flow& flow) {
     static const char* const kNames[] = {
         "bilinear", "bilinear+dither", "CAS", "CAS+dither", "CAS resample",
         "CAS resample+dither", "EASU", "RCAS", "RCAS+dither",
-        "NVIDIA NIS"};  // XPS360 nis
+        "NIS / SGSR compute"};  // XPS360 nis, sgsr
     const size_t e = size_t(flow.effects[i]);
     t += (i ? " > " : "") +
          std::string(e < sizeof(kNames) / sizeof(kNames[0]) ? kNames[e] : "?") +

@@ -106,10 +106,12 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
       "touched. Almost free on the PS5.",
       [](int v) { cvars::ps5_aniso = v; });
   choice_row(
-      "Anti-aliasing", "ps5_aa", {"Off", "FXAA", "SMAA"},
-      {"The game's own edges", "Lightest, a little softer",
-       "Cleaner edges, keeps texture detail"},
-      {0, 1, 2}, std::clamp(int(cvars::ps5_aa), 0, 2),
+      // XPS360 cmaa2 (user): Intel CMAA 2 in FXAA's place (the same value 1).
+      "Anti-aliasing", "ps5_aa", {"Off", "CMAA2", "SMAA", "SMAA Ultra"},
+      {"The game's own edges", "Intel CMAA 2: clean edges, keeps texture detail",
+       "Cleaner edges, keeps texture detail",
+       "SMAA at its highest quality: long and diagonal edges too, a little heavier"},
+      {0, 1, 2, 3}, std::clamp(int(cvars::ps5_aa), 0, 3),  // XPS360 smu
       "Smooths jagged edges on the game's picture at its own size, before it "
       "is scaled to the TV. The Guide, toasts and the keyboard are never "
       "touched.",
@@ -190,11 +192,21 @@ void MetroHome::PictureRows(std::vector<Row>& rows, const std::string& file) {
     };
     rows.push_back(std::move(r));
   }
+  // XPS360 crt (v1.5, off by default). Debanding: the Performance rows.
   choice_row(
-      "Upscaling", "ps5_upscale", {"Standard", "AMD FSR 1", "NVIDIA NIS"},
+      "CRT filter", "ps5_crt", {"Off", "Light", "Strong"},
+      {"A clean picture", "Soft scanlines and corners", "Strong scanlines and corners, like an old TV"},
+      {0, 1, 2}, std::clamp(int(cvars::ps5_crt), 0, 2),
+      "Scanlines on the game's lines and darker corners, like an old TV. Nice "
+      "with Arcade games. The Guide is never filtered.",
+      [](int v) { cvars::ps5_crt = v; });
+  choice_row(
+      "Upscaling", "ps5_upscale",
+      {"Standard", "AMD FSR 1", "NVIDIA NIS", "Snapdragon GSR"},  // XPS360 sgsr
       {"Smooth (bilinear)", "AMD FidelityFX Super Resolution 1: sharper edges",
-       "NVIDIA Image Scaling: sharp edges, sharpens as it scales"},
-      {0, 1, 2}, std::clamp(int(cvars::ps5_upscale), 0, 2),
+       "NVIDIA Image Scaling: sharp edges, sharpens as it scales",
+       "Snapdragon Game Super Resolution: clean edges, no sharpened pixels"},
+      {0, 1, 2, 3}, std::clamp(int(cvars::ps5_upscale), 0, 3),
       "How the game's picture is scaled up to your TV. FSR 1 rebuilds edges "
       "as it scales (sharpening is the Sharpening row's). NVIDIA NIS scales "
       "and sharpens in one step, at the Sharpening strength (Sharpening Off = "

@@ -95,6 +95,21 @@ class Xps360PaintHud {
                              uint32_t guest_height, bool generated) = 0;
 };
 extern std::atomic<Xps360PaintHud*> xps360_paint_hud;
+// XPS360 olay: the in-game overlay's own layer (a game whose picture is not
+// 16:9): Prepare outside the swapchain pass, Draw inside it after the
+// picture over the picture's rectangle (|guest_image| = the guest output
+// image painted; generated = a frame generation paint).
+class Xps360PaintOverlay {
+ public:
+  virtual ~Xps360PaintOverlay() = default;
+  virtual void Xps360OverlayPrepare(VkCommandBuffer cmd, uint64_t submission) = 0;
+  virtual void Xps360OverlayDraw(VkCommandBuffer cmd, VkRenderPass pass,
+                                 uint32_t width, uint32_t height,
+                                 uint64_t submission, VkImage guest_image,
+                                 int32_t x, int32_t y, uint32_t w, uint32_t h,
+                                 bool generated, uint32_t guest_height) = 0;
+};
+extern std::atomic<Xps360PaintOverlay*> xps360_paint_overlay;
 #endif
 
 class VulkanPresenter final : public Presenter {

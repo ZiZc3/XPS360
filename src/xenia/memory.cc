@@ -113,6 +113,14 @@ uint32_t get_page_count(uint32_t value, uint32_t page_size) {
  * this.
  */
 
+// XPS360 uwin: on the PS5 the system places the user mode window; fixed
+// guesses there can land on the app's own code.
+#if XE_PLATFORM_PS5
+constexpr bool kSystemPlacesUserWindow = true;
+#else
+constexpr bool kSystemPlacesUserWindow = false;
+#endif
+
 static Memory* active_memory_ = nullptr;
 
 // A file view can replace a POSIX reservation, so one holds the user mode
@@ -2234,8 +2242,23 @@ bool Memory::EnableUserModeViews() {
   }
   const uint64_t layout_end = reinterpret_cast<uint64_t>(physical_membase_) +
                               0x20000000ull + system_allocation_granularity_;
+#if XE_PLATFORM_PS5
+  // XPS360 uwin: the system places the window (4 GB aligned); guessing fixed
+  // addresses landed on our own code at 0x8_0000_0000 (#24).
+  if (void* held = xe::memory::ps5::ReserveAlignedViewHold(0x100000000ull,
+                                                          1ull << 32)) {
+    const uint64_t base = reinterpret_cast<uint64_t>(held);
+    if (guest_tlbs_ && !FillGuestTlbs(reinterpret_cast<uint8_t*>(base))) {
+      xe::memory::ReleaseFileViewPages(mapping_, held, 0x100000000ull);
+      return false;
+    }
+    user_virtual_membase_.store(reinterpret_cast<uint8_t*>(base),
+                                std::memory_order_release);
+  }
+#endif
   // Low 32 bits clear like the kernel membase, which the JIT may rely on.
   for (uint64_t base = xe::round_up(layout_end, 1ull << 32);
+       !kSystemPlacesUserWindow && !user_virtual_membase() &&
        base < (1ull << 47); base += 1ull << 32) {
     if (ClaimUserWindow(reinterpret_cast<uint8_t*>(base))) {
       if (guest_tlbs_ && !FillGuestTlbs(reinterpret_cast<uint8_t*>(base))) {

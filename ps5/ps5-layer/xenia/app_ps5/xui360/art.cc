@@ -441,6 +441,7 @@ struct Title {
   int tries = 0;
   int64_t next_try = 0;
   bool done = false;  // fetched (or settled) this run
+  uint32_t gen = 0;   // XPS360 cov: bumped when its files change
 };
 
 std::mutex g_mutex;
@@ -715,12 +716,14 @@ void DecodeLoop() {
   for (;;) {
     Key key;
     std::string path;
+    uint32_t gen = 0;
     {
       std::unique_lock<std::mutex> lock(g_mutex);
       g_decode_cv.wait(lock, [] { return !g_decode_queue.empty() && g_out.size() < 6; });
       key = g_decode_queue.front();
       g_decode_queue.pop_front();
       path = g_titles[key.first].file[size_t(key.second)];
+      gen = g_titles[key.first].gen;
     }
     Decoded d{key.first, key.second, {}};
     const std::string data = ReadSmallFile(path);
@@ -736,6 +739,11 @@ void DecodeLoop() {
       stbi_image_free(px);
     }
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_titles[key.first].gen != gen) {
+      // XPS360 cov: its file changed while decoding (the new one is asked for).
+      g_inflight.erase(key);
+      continue;
+    }
     if (!d.image.w) {
       XELOGW("XPS360 art: {} did not decode", path);
       g_titles[key.first].file[size_t(key.second)].clear();
@@ -831,6 +839,123 @@ std::string Summary() {
                      "details {}{}",
                      g_order.size(), box, user, bg, meta,
                      g_offline ? ", offline" : "");
+}
+
+// ============================================================ own pictures
+// XPS360 cov (GitHub issue #19): Game Options > Cover art.
+namespace {
+std::vector<std::string> OwnFiles(uint32_t tid, Kind kind) {
+  std::vector<std::string> out;
+  for (const std::string id : {fmt::format("{:08X}", tid), fmt::format("{:08x}", tid)}) {
+    for (const char* ext : {".jpg", ".png", ".jpeg"}) {
+      const std::string f = std::string(kCoversDir) + "/" + id +
+                            (kind == Kind::kBackground ? "-background" : "") + ext;
+      if (Exists(f) && std::find(out.begin(), out.end(), f) == out.end()) out.push_back(f);
+    }
+  }
+  return out;
+}
+
+// The title's files changed: look again, drop what was decoded, fetch again
+// (a removed picture: the cache or the network gives it back). g_mutex held.
+void Reload(uint32_t tid) {
+  Title& t = g_titles[tid];
+  t.tid = tid;
+  ++t.gen;
+  Look(t);
+  t.done = false;
+  t.tries = 0;
+  t.next_try = 0;
+  for (auto it = g_decode_queue.begin(); it != g_decode_queue.end();) {
+    if (it->first == tid) {
+      g_inflight.erase(*it);
+      it = g_decode_queue.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (auto it = g_out.begin(); it != g_out.end();) {
+    if (it->title_id == tid) {
+      g_inflight.erase({it->title_id, it->kind});
+      it = g_out.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  g_fetch_cv.notify_all();
+  g_decode_cv.notify_all();
+}
+}  // namespace
+
+Source SourceOf(uint32_t title_id, Kind kind) {
+  if (!title_id) return Source::kNone;
+  if (!OwnFiles(title_id, kind).empty()) return Source::kOwn;
+  return Exists(Dir(title_id) + "/" + kKindFile[size_t(kind)]) ? Source::kDownloaded
+                                                                : Source::kNone;
+}
+
+bool SetOwn(uint32_t title_id, Kind kind, const std::string& picture, std::string* error) {
+  auto fail = [&](const char* why) {
+    if (error) *error = why;
+    XELOGW("XPS360 cov: {:08X} {} from {} not set: {}", title_id,
+           kKindName[size_t(kind)], picture, why);
+    return false;
+  };
+  if (!title_id || (kind != Kind::kBoxart && kind != Kind::kBackground)) {
+    return fail("This game's title id is not known yet: open it once from the library, then come back.");
+  }
+  struct stat st {};
+  if (stat(picture.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+    return fail("The picture is not there any more.");
+  }
+  if (st.st_size > (64 << 20)) return fail("The picture is too big (4096 x 4096 at most).");
+  const std::string data = ReadSmallFile(picture);
+  const bool png = data.size() > 8 && uint8_t(data[0]) == 0x89 && data[1] == 'P';
+  const bool jpg = data.size() > 8 && uint8_t(data[0]) == 0xFF && uint8_t(data[1]) == 0xD8;
+  int w = 0, h = 0, n = 0;
+  if ((!png && !jpg) ||
+      !stbi_info_from_memory(reinterpret_cast<const uint8_t*>(data.data()),
+                             int(data.size()), &w, &h, &n)) {
+    return fail("Not a JPG or PNG picture.");
+  }
+  if (w > 4096 || h > 4096) return fail("The picture is too big (4096 x 4096 at most).");
+  mkdir("/data/xps360/launcher", 0777);
+  mkdir(kCoversDir, 0777);
+  const std::string dst = fmt::format("{}/{:08X}{}{}", kCoversDir, title_id,
+                                      kind == Kind::kBackground ? "-background" : "",
+                                      png ? ".png" : ".jpg");
+  const std::string tmp = dst + ".tmp";
+  FILE* f = std::fopen(tmp.c_str(), "wb");
+  if (!f) return fail("The picture could not be saved.");
+  const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+  if (std::fclose(f) != 0 || !ok) {
+    std::remove(tmp.c_str());
+    return fail("The picture could not be saved.");
+  }
+  std::lock_guard<std::mutex> lock(g_mutex);
+  for (const std::string& old : OwnFiles(title_id, kind)) {
+    if (old != dst) std::remove(old.c_str());
+  }
+  if (std::rename(tmp.c_str(), dst.c_str()) != 0) {
+    std::remove(tmp.c_str());
+    return fail("The picture could not be saved.");
+  }
+  XELOGI("XPS360 cov: {:08X} {} = {} ({}x{}, from {})", title_id, kKindName[size_t(kind)],
+         dst, w, h, picture);
+  Reload(title_id);
+  return true;
+}
+
+bool ClearOwn(uint32_t title_id) {
+  if (!title_id) return false;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  int removed = 0;
+  for (Kind k : {Kind::kBoxart, Kind::kBackground}) {
+    for (const std::string& f : OwnFiles(title_id, k)) removed += std::remove(f.c_str()) == 0;
+  }
+  XELOGI("XPS360 cov: {:08X} own pictures removed ({})", title_id, removed);
+  Reload(title_id);
+  return removed > 0;
 }
 
 }  // namespace xps360::xui::art

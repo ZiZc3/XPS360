@@ -53,6 +53,7 @@
 #include "xenia/gpu/vulkan/vulkan_graphics_system.h"
 #include "xenia/app_ps5/dualsense_input_ps5.h"
 #include "xenia/app_ps5/xps360_launcher.h"  // XPS360 5m
+#include "xenia/app_ps5/xps360_library.h"   // XPS360 lerr (DriveName, kDir)
 #include "xenia/app_ps5/xui360/game_overlay.h"  // XPS360 ui4
 #include "xenia/app_ps5/xui360/perf_hud.h"      // XPS360 gset
 #include "xenia/app_ps5/xui360/accounts.h"      // XPS360 ui9 (players 2-4)
@@ -1943,6 +1944,31 @@ int main(int argc, char** argv) {
              "off this session (JIT only)");
     }
   }
+  // XPS360 xna (#24): XNA games run their .NET runtime in Xbox 360 user mode
+  // (KeCreateUserMode). Way-3 native code there nests guest calls on the host
+  // stack until the stack guard halts the game's main thread (The Dishwasher:
+  // Dead Samurai froze when its first comic is skipped; 15 MiB, 128k calls).
+  // The JIT plays them: no way 3 for these games.
+  {
+    static constexpr uint32_t kXnaUserModeTitles[] = {
+        0x58410902,  // The Dishwasher: Dead Samurai
+        0x58410A21,  // The Dishwasher: Vampire Smile
+    };
+    uint32_t xna_title_id = trainer_title_id;
+    if (!xna_title_id) {
+      std::string how;
+      xna_title_id =
+          EarlyTitleId(ResolveBootFolder(StripSlashes(ReadBootTarget())), &how);
+    }
+    for (uint32_t id : kXnaUserModeTitles) {
+      if (xna_title_id == id && cvars::ps5_way3) {
+        cvars::ps5_way3 = false;
+        XELOGI("XPS360 xna: {:08X} runs its XNA runtime in user mode: way 3 off "
+               "this session (JIT only)",
+               id);
+      }
+    }
+  }
   // XPS360 GPL3: GPL library parts get no implicit primitive ID from a vertex
   // shader compiled without its pixel shader (RADV p3i; no translated pixel
   // shader reads gl_PrimitiveID), so a fast-linked VS is the monolithic one.
@@ -2410,6 +2436,24 @@ void RunEmulator(xe::ui::WindowedAppContext& app_context,
     XPS360StartBattle(emulator->processor());
   }
   XELOGI("LaunchPath -> {:08X}, {}", result, FlexibleMemoryText());
+  if (XFAILED(result)) {
+    // XPS360 lerr (user: "a missing game = a clear message"): the game could
+    // not start (its file gone since the dashboard listed it, a drive pulled
+    // out, a file the emulator can't read) - before, the screen stayed black
+    // here for ever. Back to the dashboard, which shows why.
+    struct stat st {};
+    const bool missing = stat(target.c_str(), &st) != 0;
+    std::string root;
+    const std::string drive = xps360::launcher::DriveName(target, &root);
+    const std::string kind = !missing ? "failed" : root == "/data" ? "missing" : "drive";
+    xps360::launcher::WriteSmallFile(
+        std::string(xps360::launcher::kDir) + "/launch_error.txt",
+        fmt::format("{}\n{}\n{}\n{:08X}\n", kind, target, drive, uint32_t(result)));
+    XELOGE("XPS360 lerr: the game could not start ({}: {}, {:08X}) - back to "
+           "the dashboard", kind, target, uint32_t(result));
+    xe::FlushLog();
+    xps360::launcher::RestartToLauncherFromTitle("the game could not start");
+  }
   // XPS360 cc-a: the title id the per-game file was picked by vs the one the
   // emulator runs (only when ps5_game_settings_files read one).
   if (g_cc_early_title_id && XSUCCEEDED(result) &&

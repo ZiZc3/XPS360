@@ -598,6 +598,45 @@ class MetroHome final : public launcher::View {
   void DrawPopup(Canvas& cv, float e);
   void ShowPopup(Popup p);
   void ShowMessage(const std::string& title, const std::string& text);
+  // XPS360 lerr: launcher/launch_error.txt (written by a game that could not
+  // start): shown once, then removed.
+  void ShowLaunchError() {
+    const std::string path = std::string(launcher::kDir) + "/launch_error.txt";
+    const std::string text = launcher::ReadSmallFile(path);
+    if (text.empty()) return;
+    std::remove(path.c_str());
+    std::vector<std::string> f;
+    size_t at = 0;
+    while (at < text.size()) {
+      size_t nl = text.find('\n', at);
+      if (nl == std::string::npos) nl = text.size();
+      f.push_back(text.substr(at, nl - at));
+      at = nl + 1;
+    }
+    if (f.size() < 4) return;
+    const std::string& kind = f[0];
+    const std::string& path_in = f[1];
+    const std::string name = launcher::CleanName(
+        path_in.substr(path_in.find_last_of('/') == std::string::npos
+                           ? 0
+                           : path_in.find_last_of('/') + 1));
+    XELOGI("XPS360 lerr: shown - {} ({})", kind, path_in);
+    if (kind == "missing") {
+      ShowMessage("Game not found",
+                  TF("{} is not at {} any more. Remove it in Game Options, or add it "
+                     "again from Add Games.",
+                     name, path_in));
+    } else if (kind == "drive") {
+      ShowMessage("Drive not connected",
+                  TF("{} is on {} ({}). Connect that drive, then start the game again.",
+                     name, f[2], path_in));
+    } else {
+      ShowMessage("The game could not start",
+                  TF("{} could not be started (error {}). The game file may be "
+                     "damaged or in a format XPS360 can't read.",
+                     name, f[3]));
+    }
+  }
   void PinMenu(int game);
   void SortMenu();
   bool IsPinned(int game) const;
@@ -760,6 +799,10 @@ class MetroHome final : public launcher::View {
   // ------------------------------------------------------------ sm
   // XPS360 sm: the save manager (metro_saves.inc, data in saves.h).
   bool SavesBuildPage(uint32_t id, PageKind kind, int game);
+  // XPS360 cov: Game Options > Cover art + its picture picker (metro_cover.inc).
+  void CoverRows(std::vector<Row>& rows, const Game& g, int gi);
+  bool CoverBuildPage(uint32_t id, PageKind kind, int game);
+  void CoverChanged(uint32_t tid);
   std::string SavesArg(uint32_t id);
   void SavesOpen(uint32_t title_id, int game, const std::string& title);
   void SavesRefresh();
@@ -1133,6 +1176,17 @@ void MetroHome::ApplyUpdates() {
       const std::string keep = PlayGame() ? PlayGame()->key : pending_key_;
       const std::string keep_focus =
           FocusGame() >= 0 ? games_[FocusGame()].key : keep;
+      // XPS360 rs1 (user: "Game Options jumps back to Game Info by itself"):
+      // a game being copied into games/ lists the games again every 3 s; the
+      // open pages and Game Info follow their game by its key now.
+      const std::string details_key =
+          details_ >= 0 && details_ < int(games_.size()) ? games_[details_].key
+                                                         : std::string();
+      std::vector<std::string> page_keys(pages_.size());
+      for (size_t i = 0; i < pages_.size(); ++i) {
+        const int pg = pages_[i]->game;
+        if (pg >= 0 && pg < int(games_.size())) page_keys[i] = games_[pg].key;
+      }
       games_ = std::move(pending_games_);
       pending_games_.clear();
       icons_.assign(games_.size(), kAnyTexture);
@@ -1144,15 +1198,40 @@ void MetroHome::ApplyUpdates() {
         if (games_[i].key == keep) play_index_ = int(i);
         if (games_[i].key == keep_focus) focus_game = int(i);
       }
-      // ui6: the pages hold game indices: a new list closes them.
-      // ui8: only those of a game (Add Games and the settings pages stay:
-      // adding a game lists again while the browser is open).
+      // ui6: the pages hold game indices. XPS360 rs1: a page of a game that
+      // is still listed gets the game's new index and is built again (its
+      // rows' actions hold the index); only a page whose game is gone closes.
+      // ui8: pages of no game (Add Games, settings) stay as they are.
+      auto index_of = [&](const std::string& key) {
+        if (key.empty()) return -1;
+        for (size_t g = 0; g < games_.size(); ++g) {
+          if (games_[g].key == key) return int(g);
+        }
+        return -1;
+      };
+      int remapped = 0, closed = 0;
       for (size_t i = pages_.size(); i-- > 0;) {
         if (pages_[i]->game < 0) continue;
+        const int now_index = index_of(page_keys[i]);
+        if (now_index >= 0) {
+          // Same place in the list: nothing to do (no rebuild every 3 s while
+          // a game is copied in). Moved: its rows are made again.
+          if (now_index != pages_[i]->game) {
+            pages_[i]->game = now_index;
+            if (!pages_[i]->closing) BuildPage(pages_[i]->id, pages_[i]->kind, now_index);
+            ++remapped;
+          }
+          continue;
+        }
         for (TextureId t : pages_[i]->textures) renderer_->DestroyTexture(t);
         pages_.erase(pages_.begin() + i);
+        ++closed;
       }
-      if (details_ >= int(games_.size())) details_ = -1;
+      if (details_ >= 0) details_ = index_of(details_key);
+      if (remapped || closed) {
+        XELOGI("XPS360 rs1: new games list: {} open game pages moved, {} closed "
+               "(game gone)", remapped, closed);
+      }
       RebuildOrder(focus_game);  // ui6: covers_ follow the new order
       // Recent = by last played (session logs), the Play game first.
       std::vector<std::pair<int64_t, int>> by_time;
@@ -1179,6 +1258,7 @@ void MetroHome::ApplyUpdates() {
       XELOGI("XPS360 ui: {} games, Play tile = {}", games_.size(),
              PlayGame() ? PlayGame()->key : std::string("(none)"));
       if (scan_error_.empty() && !games_.empty()) NotifyNewGames(games_);  // XPS360 nt
+      ShowLaunchError();  // XPS360 lerr: a game that could not start
       titles_dirty_ = true;
     }
   }
@@ -3523,6 +3603,8 @@ void MetroHome::WriteLiveFrames() {
 #include "xenia/app_ps5/xui360/metro_update.inc"
 // XPS360 sm: the save manager (Settings > Storage, Game Options > Storage).
 #include "xenia/app_ps5/xui360/metro_saves.inc"
+// XPS360 cov: Game Options > Cover art (own cover + background, issue #19).
+#include "xenia/app_ps5/xui360/metro_cover.inc"
 
 }  // namespace
 

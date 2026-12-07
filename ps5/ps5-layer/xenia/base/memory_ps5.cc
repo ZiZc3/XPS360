@@ -1048,6 +1048,39 @@ void* ReserveGuestWindow(size_t length) {
   return addr;
 }
 
+// XPS360 uwin (#24 The Dishwasher, XNA user mode): the user mode window used
+// to be guessed at fixed 4 GB steps, and the free check reads a query error
+// as free - at 0x8_0000_0000 (our own code) the FIXED reservation replaced the
+// code and the system ended the process without a signal. The system places
+// this one. RADV's sparse buffers own 0x40_0000_0000..0x80_0000_0000 (8c), so
+// a placement there is held aside while the next one is asked for.
+void* ReserveAlignedViewHold(size_t length, size_t alignment) {
+  // The system refuses alignments over 256 MB and has no room for a span one
+  // alignment longer, so each aligned address is offered as a hint without
+  // FIXED: the system never puts a hinted reservation over anything, and one
+  // that lands elsewhere goes back.
+  std::lock_guard<OwnedLock> guard(g_lock);
+  int tried = 0;
+  for (uintptr_t base = alignment; base + length <= 0xFC00000000ull;
+       base += alignment) {
+    if (base < 0x8000000000ull && base + length > 0x4000000000ull) {
+      continue;  // RADV's sparse range (8c)
+    }
+    void* addr = reinterpret_cast<void*>(base);
+    const int rc = sceKernelReserveVirtualRange(&addr, length, 0, 0x10000000);
+    ++tried;
+    if (rc == 0 && uintptr_t(addr) == base) {
+      XELOGI("memory_ps5: aligned hold {:X} bytes at {:X} ({} tries)", length,
+             base, tried);
+      g_view_holds[base] = base + length;
+      return addr;
+    }
+    if (rc == 0 && addr) sceKernelMunmap(addr, length);
+  }
+  XELOGI("memory_ps5: no aligned hold of {:X} bytes ({} tries)", length, tried);
+  return nullptr;
+}
+
 // XPS360 5j: the thread holding the memory lock (0 = free), for the stall dump.
 uintptr_t LockHolder() { return g_lock.holder(); }
 

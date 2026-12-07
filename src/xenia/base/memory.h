@@ -175,6 +175,9 @@ bool ReleaseFileViewPages(FileMappingHandle handle, void* base_address,
 namespace ps5 {
 // XPS360: a system-placed reservation held for file views (memory_ps5.cc).
 void* ReserveGuestWindow(size_t length);
+// XPS360 uwin: a held reservation the system places at |alignment| (user mode
+// window), outside RADV's sparse range; nullptr when none is free.
+void* ReserveAlignedViewHold(size_t length, size_t alignment);
 bool HandleDemandFault(void* address);
 // Guest fiber stack from direct memory, grown on demand (run 16).
 void* AllocFiberStack(size_t length, size_t floor_bytes, size_t initial);

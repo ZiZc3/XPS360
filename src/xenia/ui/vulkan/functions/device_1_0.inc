@@ -20,6 +20,7 @@ XE_UI_VULKAN_FUNCTION(vkCmdCopyImage)
 XE_UI_VULKAN_FUNCTION(vkCmdCopyImageToBuffer)
 XE_UI_VULKAN_FUNCTION(vkCmdCopyQueryPoolResults)
 XE_UI_VULKAN_FUNCTION(vkCmdDispatch)
+XE_UI_VULKAN_FUNCTION(vkCmdDispatchIndirect)  // XPS360 cmaa2
 XE_UI_VULKAN_FUNCTION(vkCmdDraw)
 XE_UI_VULKAN_FUNCTION(vkCmdDrawIndexed)
 XE_UI_VULKAN_FUNCTION(vkCmdEndQuery)

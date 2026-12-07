@@ -41994,3 +41994,204 @@ edit("src/xenia/app_ps5/xps360_main.cc",
     const int max_scale = xps360::launcher::kResolutionMaxScale;
 """,
      "XPS360 rcap: a game that can't keep its speed")
+
+# ===================================================================== cmaa2
+# XPS360 cmaa2 (2026-12-06): Intel CMAA 2 (gpu/vulkan/cmaa2, the layer's
+# xps360_pq_swap.inc) runs its shape and apply passes as DispatchIndirect -
+# the group counts come from the GPU (its item counts). Without it the two
+# passes ran for the lists' whole capacity: ~47 000 mostly empty groups at a
+# 3456x1920 frame, +6.6 ms GPU (Halo 3, h4 meter). Here: the device function
+# and a dispatch-indirect command in the deferred command buffer (timed by
+# the h4 meter like a dispatch).
+CM_FN = "src/xenia/ui/vulkan/functions/device_1_0.inc"
+edit(CM_FN,
+     "XE_UI_VULKAN_FUNCTION(vkCmdDispatch)\n",
+     "XE_UI_VULKAN_FUNCTION(vkCmdDispatch)\n"
+     "XE_UI_VULKAN_FUNCTION(vkCmdDispatchIndirect)  // XPS360 cmaa2\n",
+     "vkCmdDispatchIndirect)  // XPS360 cmaa2")
+edit(H4_DCBH,
+     """    kXps360H4,  // XPS360 h4 command
+""",
+     """    kXps360H4,  // XPS360 h4 command
+    kXps360DispatchIndirect,  // XPS360 cmaa2 command
+""",
+     "kXps360DispatchIndirect,  // XPS360 cmaa2 command")
+edit(H4_DCBH,
+     """  struct ArgsXps360H4 {  // XPS360 h4 args
+""",
+     """  struct ArgsXps360DispatchIndirect {  // XPS360 cmaa2 args
+    VkBuffer buffer;
+    VkDeviceSize offset;
+  };
+
+  struct ArgsXps360H4 {  // XPS360 h4 args
+""",
+     "struct ArgsXps360DispatchIndirect {  // XPS360 cmaa2 args")
+edit(H4_DCBH,
+     """  void CmdXps360H4(uint32_t kind, uint64_t a, uint64_t b, uint32_t count) {
+""",
+     """  // XPS360 cmaa2: vkCmdDispatchIndirect (the counts written by the GPU).
+  void CmdXps360DispatchIndirect(VkBuffer buffer, VkDeviceSize offset) {
+    auto& args = *reinterpret_cast<ArgsXps360DispatchIndirect*>(WriteCommand(
+        Command::kXps360DispatchIndirect, sizeof(ArgsXps360DispatchIndirect)));
+    args.buffer = buffer;
+    args.offset = offset;
+  }
+
+  void CmdXps360H4(uint32_t kind, uint64_t a, uint64_t b, uint32_t count) {
+""",
+     "void CmdXps360DispatchIndirect(VkBuffer buffer, VkDeviceSize offset) {")
+edit(H4_DCBC,
+     """      case Command::kXps360H4:  // XPS360 h4 case (taken below)
+        break;
+""",
+     """      case Command::kXps360DispatchIndirect: {  // XPS360 cmaa2 case
+        const auto& x =
+            *reinterpret_cast<const ArgsXps360DispatchIndirect*>(stream);
+        dfn.vkCmdDispatchIndirect(command_buffer, x.buffer, x.offset);
+      } break;
+
+      case Command::kXps360H4:  // XPS360 h4 case (taken below)
+        break;
+""",
+     "case Command::kXps360DispatchIndirect: {  // XPS360 cmaa2 case")
+edit(H4_DCBC,
+     """        case Command::kVkDispatch: {
+          const auto& x = *reinterpret_cast<const ArgsVkDispatch*>(stream);
+          h4::Stamp(dfn, command_buffer, h4::kKDispatch, hs.cs_pipe, ctx,
+                    x.group_count_x * x.group_count_y * x.group_count_z);
+        } break;
+""",
+     """        case Command::kVkDispatch: {
+          const auto& x = *reinterpret_cast<const ArgsVkDispatch*>(stream);
+          h4::Stamp(dfn, command_buffer, h4::kKDispatch, hs.cs_pipe, ctx,
+                    x.group_count_x * x.group_count_y * x.group_count_z);
+        } break;
+        case Command::kXps360DispatchIndirect:  // XPS360 cmaa2 h4 stamp
+          h4::Stamp(dfn, command_buffer, h4::kKDispatch, hs.cs_pipe, ctx, 0);
+          break;
+""",
+     "case Command::kXps360DispatchIndirect:  // XPS360 cmaa2 h4 stamp")
+
+# ===================================================================== olay
+# XPS360 olay (2026-12-07): the in-game overlay's own 16:9 layer for a game
+# whose picture is not 16:9 (Renegade Ops 1024x720: the Guide looked scratchy,
+# laid out at 1024 wide and stretched unevenly). The layer is drawn by the
+# paint after the picture, over the picture's rectangle at the TV's size,
+# under the performance HUD (app_ps5/xui360/game_overlay.cc).
+OL_H = "src/xenia/ui/vulkan/vulkan_presenter.h"
+OL_C = "src/xenia/ui/vulkan/vulkan_presenter.cc"
+edit(OL_H,
+     """extern std::atomic<Xps360PaintHud*> xps360_paint_hud;
+""",
+     """extern std::atomic<Xps360PaintHud*> xps360_paint_hud;
+// XPS360 olay: the in-game overlay's own layer (a game whose picture is not
+// 16:9): Prepare outside the swapchain pass, Draw inside it after the
+// picture over the picture's rectangle (|guest_image| = the guest output
+// image painted; generated = a frame generation paint).
+class Xps360PaintOverlay {
+ public:
+  virtual ~Xps360PaintOverlay() = default;
+  virtual void Xps360OverlayPrepare(VkCommandBuffer cmd, uint64_t submission) = 0;
+  virtual void Xps360OverlayDraw(VkCommandBuffer cmd, VkRenderPass pass,
+                                 uint32_t width, uint32_t height,
+                                 uint64_t submission, VkImage guest_image,
+                                 int32_t x, int32_t y, uint32_t w, uint32_t h,
+                                 bool generated, uint32_t guest_height) = 0;
+};
+extern std::atomic<Xps360PaintOverlay*> xps360_paint_overlay;
+""",
+     "class Xps360PaintOverlay {")
+# XPS360 crt (2026-12-07): the game's line count for the CRT filter's
+# scanlines (an older tree has the olay hook without it).
+edit(OL_H,
+     """                                 bool generated) = 0;
+""",
+     """                                 bool generated, uint32_t guest_height) = 0;
+""",
+     "bool generated, uint32_t guest_height) = 0;")
+# (after the thread_local line: the ui4 section's marker is "XPS360 ui4" then
+# a newline then "thread_local" - nothing may go between them)
+edit(OL_C,
+     """thread_local bool xps360_overlay_repaint = false;
+""",
+     """thread_local bool xps360_overlay_repaint = false;
+std::atomic<Xps360PaintOverlay*> xps360_paint_overlay{nullptr};  // XPS360 olay
+""",
+     "xps360_paint_overlay{nullptr};  // XPS360 olay")
+edit(OL_C,
+     """  if (xps360_hud) {
+    xps360_hud->Xps360HudPrepare(draw_command_buffer,
+                                 current_paint_submission_index);
+  }
+#endif
+""",
+     """  if (xps360_hud) {
+    xps360_hud->Xps360HudPrepare(draw_command_buffer,
+                                 current_paint_submission_index);
+  }
+  // XPS360 olay: the overlay's layer - prepared here, drawn after the picture.
+  Xps360PaintOverlay* const xps360_pov =
+      xps360_paint_overlay.load(std::memory_order_acquire);
+  if (xps360_pov) {
+    xps360_pov->Xps360OverlayPrepare(draw_command_buffer,
+                                     current_paint_submission_index);
+  }
+  VkImage xps360_ol_image = VK_NULL_HANDLE;
+  int32_t xps360_ol_x = 0, xps360_ol_y = 0;
+  uint32_t xps360_ol_w = 0, xps360_ol_h = 0;
+#endif
+""",
+     "XPS360 olay: the overlay's layer - prepared here")
+edit(OL_C,
+     """  if (guest_output_image && xps360_fg_) {
+""",
+     """  if (guest_output_image) xps360_ol_image = guest_output_image->image();  // XPS360 olay
+  if (guest_output_image && xps360_fg_) {
+""",
+     "xps360_ol_image = guest_output_image->image();  // XPS360 olay")
+edit(OL_C,
+     """    if (guest_output_flow.effect_count) {
+      // Store the main target reference to the guest output image so it's not
+""",
+     """    if (guest_output_flow.effect_count) {
+#if XE_PLATFORM_PS5
+      // XPS360 olay: where the picture lands on the TV.
+      xps360_ol_x = guest_output_flow.output_x;
+      xps360_ol_y = guest_output_flow.output_y;
+      xps360_ol_w =
+          guest_output_flow.effect_output_sizes[guest_output_flow.effect_count - 1].first;
+      xps360_ol_h =
+          guest_output_flow.effect_output_sizes[guest_output_flow.effect_count - 1].second;
+#endif
+      // Store the main target reference to the guest output image so it's not
+""",
+     "XPS360 olay: where the picture lands on the TV.")
+edit(OL_C,
+     """#if XE_PLATFORM_PS5
+  if (xps360_hud) {  // XPS360 gset: on top of everything, TV resolution
+""",
+     """#if XE_PLATFORM_PS5
+  if (xps360_pov && xps360_ol_w && xps360_ol_h) {  // XPS360 olay: under the HUD
+    xps360_pov->Xps360OverlayDraw(
+        draw_command_buffer, paint_context_.swapchain_render_pass,
+        paint_context_.swapchain_extent.width,
+        paint_context_.swapchain_extent.height, current_paint_submission_index,
+        xps360_ol_image, xps360_ol_x, xps360_ol_y, xps360_ol_w, xps360_ol_h,
+        xps360_fg_generated_paint_,
+        guest_output_properties.frontbuffer_height);  // XPS360 crt
+  }
+  if (xps360_hud) {  // XPS360 gset: on top of everything, TV resolution
+""",
+     "XPS360 olay: under the HUD")
+edit(OL_C,
+     """        xps360_fg_generated_paint_);
+  }
+  if (xps360_hud) {  // XPS360 gset: on top of everything, TV resolution
+""",
+     """        xps360_fg_generated_paint_,
+        guest_output_properties.frontbuffer_height);  // XPS360 crt
+  }
+  if (xps360_hud) {  // XPS360 gset: on top of everything, TV resolution
+""",
+     "frontbuffer_height);  // XPS360 crt")

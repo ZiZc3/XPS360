@@ -53,11 +53,13 @@
 #include "xenia/gpu/vulkan/vulkan_graphics_system.h"
 #include "xenia/app_ps5/dualsense_input_ps5.h"
 #include "xenia/app_ps5/xps360_launcher.h"  // XPS360 5m
+#include "xenia/app_ps5/xps360_library.h"   // XPS360 lerr (DriveName, kDir)
 #include "xenia/app_ps5/xui360/game_overlay.h"  // XPS360 ui4
 #include "xenia/app_ps5/xui360/perf_hud.h"      // XPS360 gset
 #include "xenia/app_ps5/xui360/accounts.h"      // XPS360 ui9 (players 2-4)
 #include "xenia/kernel/xam/profile_manager.h"  // XPS360 ui9
 #include "xenia/kernel/xam/xam_state.h"        // XPS360 ui9
+#include "xenia/kernel/xam/xam_module.h"       // XPS360 mcrl (loader data)
 #include "xenia/apu/audio_system.h"             // XPS360 ui5 (pause)
 #include "xenia/base/clock.h"                   // XPS360 ui5 (pause)
 #include "xenia/base/xps360_pause.h"            // XPS360 ui5 (pause)
@@ -73,6 +75,7 @@
 #include "xenia/vfs/devices/xcontent_container_device.h"  // XPS360 ui8
 #include "xenia/vfs/virtual_file_system.h"        // XPS360 5i
 #include "xenia/vfs/xex_metadata.h"               // XPS360 cc-a
+#include "xenia/base/xps360_gamefix.h"            // XPS360 gfx include
 #include <optional>                               // XPS360 cc-a
 #include <dirent.h>                               // XPS360 5i
 #include "xenia/gpu/graphics_system.h"
@@ -267,8 +270,11 @@ DEFINE_bool(ps5_way3_no_jit, false,
             "XPS360: way 3 defines every function natively before it first runs (disk "
             "cache or LLVM right then); the JIT only gets what way 3 can't translate.",
             "XPS360");
-DEFINE_bool(ps5_way3_cache, false,
-            "XPS360: keep way-3 compiled functions on disk per game (/data/xps360/w3cache).",
+// XPS360 5b: the persistent native-code cache, ON (5d fixed it; GTA IV 2nd launch 59.9 fps, 0 stutters, runs aot5d_2/3).
+DEFINE_bool(ps5_way3_cache, true,
+            "XPS360: keep way-3 compiled functions on disk per game, build and "
+            "LLVM key (/data/xps360/w3cache/v2/<xex>/<build>-<key>.w3pack); a "
+            "later launch links them instead of compiling.",
             "XPS360");
 DEFINE_int32(ps5_way3_workers, 2, "XPS360: LLVM compile threads for way 3.",
              "CPU");
@@ -283,6 +289,7 @@ DEFINE_bool(ps5_native, false,
             "for the booted executable (off = JIT only).",
             "CPU");
 DECLARE_bool(guest_scheduler);
+DECLARE_string(launch_module);  // XPS360 mcrl (emulator.cc)
 // Run 34 (tools/patch_src_ps5.py 1t, 1u).
 DEFINE_bool(ps5_skip_same_constants, true,
             "XPS360: a shader-constant write with the same bits changes nothing "
@@ -989,6 +996,9 @@ namespace xe::cpu {
 class Processor;
 }
 void XPS360ProfilerSetProcessor(xe::cpu::Processor* processor);
+// XPS360 5a: manifest recorder (app_ps5/xps360_manifest.cc).
+void XPS360ManifestStart();
+void XPS360ManifestSetGame(xe::Emulator* emulator);
 namespace {
 
 // XPS360 ui5: the in-game Guide's pause (ps5_guide_pause), the way XPSemu's
@@ -1539,7 +1549,8 @@ void ApplySettingsFile(std::string path = std::string(kRoot) + "/settings.toml",
            std::string(e.description()));
     return;
   }
-  auto apply = [title_file](std::string_view name, const toml::node& node) {
+  auto apply = [title_file, &path](std::string_view name,
+                                   const toml::node& node) {  // XPS360 gfx path
     if (!cvar::ConfigVars) return;
     if (title_file && Xps360StartupOwned(name)) {
       XELOGW("settings: '{}' ignored in a per-game file by title id (the app "
@@ -1553,6 +1564,7 @@ void ApplySettingsFile(std::string path = std::string(kRoot) + "/settings.toml",
       return;
     }
     it->second->LoadConfigValue(&node);
+    xe::xps360_gamefix::NoteUserSetting(name, path);  // XPS360 gfx user wins
     XELOGI("settings: {} = {}", name, it->second->config_value());
     // XPS360 7x: kept for bug clips' meta.txt (gpu/vulkan/xps360_bugrec.inc).
     const size_t used = strnlen(xps360_settings_note, sizeof(xps360_settings_note));
@@ -1882,6 +1894,15 @@ int main(int argc, char** argv) {
           ResolveBootFolder(StripSlashes(ReadBootTarget()));
       std::string how;
       g_cc_early_title_id = EarlyTitleId(target, &how);
+      // XPS360 mcrl: a title launch boots a package on the disc: its title.
+      if (const auto& tl = xps360::launcher::ConsumedTitleLaunch();
+          tl.present && !tl.package.empty()) {
+        if (const uint32_t pid =
+                xps360::launcher::TitleIdFromPackagePath(tl.package)) {
+          g_cc_early_title_id = pid;
+          how = "title launch package " + tl.package;
+        }
+      }
       if (!g_cc_early_title_id) {
         XELOGW("XPS360 cc-a: per-game files by title id on, but the title id "
                "of {} is not known before start ({}) - no config/ file read",
@@ -1932,6 +1953,31 @@ int main(int argc, char** argv) {
              "off this session (JIT only)");
     }
   }
+  // XPS360 xna (#24): XNA games run their .NET runtime in Xbox 360 user mode
+  // (KeCreateUserMode). Way-3 native code there nests guest calls on the host
+  // stack until the stack guard halts the game's main thread (The Dishwasher:
+  // Dead Samurai froze when its first comic is skipped; 15 MiB, 128k calls).
+  // The JIT plays them: no way 3 for these games.
+  {
+    static constexpr uint32_t kXnaUserModeTitles[] = {
+        0x58410902,  // The Dishwasher: Dead Samurai
+        0x58410A21,  // The Dishwasher: Vampire Smile
+    };
+    uint32_t xna_title_id = trainer_title_id;
+    if (!xna_title_id) {
+      std::string how;
+      xna_title_id =
+          EarlyTitleId(ResolveBootFolder(StripSlashes(ReadBootTarget())), &how);
+    }
+    for (uint32_t id : kXnaUserModeTitles) {
+      if (xna_title_id == id && cvars::ps5_way3) {
+        cvars::ps5_way3 = false;
+        XELOGI("XPS360 xna: {:08X} runs its XNA runtime in user mode: way 3 off "
+               "this session (JIT only)",
+               id);
+      }
+    }
+  }
   // XPS360 GPL3: GPL library parts get no implicit primitive ID from a vertex
   // shader compiled without its pixel shader (RADV p3i; no translated pixel
   // shader reads gl_PrimitiveID), so a fast-linked VS is the monolithic one.
@@ -1948,6 +1994,30 @@ int main(int argc, char** argv) {
     if (cvars::draw_resolution_scale_x != xps360_8a_launcher_scale ||
         cvars::draw_resolution_scale_y != xps360_8a_launcher_scale) {
       xps360_8a_source = "settings file (draw_resolution_scale_x/y)";
+    }
+    // XPS360 rcap: a game that can't keep its speed above a scale.
+    if (cvars::ps5_game_fixes) {
+      uint32_t rcap_tid = g_cc_early_title_id;
+      std::string rcap_how = "from the per-game file step";
+      if (!rcap_tid) {
+        rcap_tid = EarlyTitleId(ResolveBootFolder(StripSlashes(ReadBootTarget())),
+                                &rcap_how);
+      }
+      if (const auto* cap = xe::xps360_gamefix::FindScaleCap(rcap_tid)) {
+        if (cvars::draw_resolution_scale_x > cap->max_scale ||
+            cvars::draw_resolution_scale_y > cap->max_scale) {
+          XELOGI("XPS360 rcap: {} ({:08X}) runs at most at {}x - {}x{} asked "
+                 "(built-in game fix; ps5_game_fixes = false turns it off)",
+                 cap->name, rcap_tid, cap->max_scale,
+                 cvars::draw_resolution_scale_x, cvars::draw_resolution_scale_y);
+          cvars::draw_resolution_scale_x =
+              std::min(cvars::draw_resolution_scale_x, cap->max_scale);
+          cvars::draw_resolution_scale_y =
+              std::min(cvars::draw_resolution_scale_y, cap->max_scale);
+          xps360_8a_source = fmt::format("built-in game fix: {} at most {}x",
+                                         cap->name, cap->max_scale);
+        }
+      }
     }
     const int max_scale = xps360::launcher::kResolutionMaxScale;
     if (cvars::draw_resolution_scale_x > max_scale ||
@@ -2198,11 +2268,10 @@ void RunEmulator(xe::ui::WindowedAppContext& app_context,
     xe::FlushLog();
   }
   if (cvars::ps5_way3 && !xe::cpu::native::module().table) {
-    // Run 80: compiled functions cached per game (by its boot path).
+    // XPS360 5b: the cache root; the pack inside is keyed by the XEX hash,
+    // build id and LLVM key once the game is known (xps360_precompile.cc).
     const std::string cache_dir =
-        cvars::ps5_way3_cache
-            ? fmt::format("/data/xps360/w3cache/{:016X}", std::hash<std::string>{}(target))
-            : std::string();
+        cvars::ps5_way3_cache ? std::string("/data/xps360/w3cache") : std::string();
     XPS360StartWay3Tier(emulator->processor(), cvars::ps5_way3_workers, cache_dir,
                         cvars::ps5_way3_no_jit);
     // XPS360 5y early pack: this file's identity from its last launch (path,
@@ -2222,6 +2291,12 @@ void RunEmulator(xe::ui::WindowedAppContext& app_context,
             key.clear();
           }
         }
+      }
+      // XPS360 mcrl: a title launch's package has its own identity.
+      if (const auto& tl = xps360::launcher::ConsumedTitleLaunch();
+          !key.empty() && tl.present &&
+          (!tl.package.empty() || !tl.module.empty())) {
+        key += "|pkg=" + tl.package + "|mod=" + tl.module;
       }
       xps360_aot::StartEarly(key);
     }
@@ -2387,12 +2462,112 @@ void RunEmulator(xe::ui::WindowedAppContext& app_context,
     xe::FlushLog();
   }
 
+  // XPS360 mcrl: title-to-title launches restart the app (a fresh process)
+  // and come back here with launch.txt's extra lines.
+  const xps360::launcher::TitleLaunch& mcrl = xps360::launcher::ConsumedTitleLaunch();
+  {
+    auto* xam = emulator->kernel_state()
+                    ->GetKernelModule<xe::kernel::xam::XamModule>("xam.xex")
+                    .get();
+    if (xam) {
+      // host_path stays empty as before (the 5i disc swap reads it): the
+      // callback below names the boot target itself. The package a title
+      // launch booted is where a relative launch of the title starts from.
+      auto& ld = xam->loader_data();
+      ld.package_path = mcrl.package;
+      if (mcrl.present) {
+        ld.launch_flags = mcrl.flags;
+        ld.launch_data.clear();
+        for (size_t i = 0; i + 1 < mcrl.data_hex.size(); i += 2) {
+          ld.launch_data.push_back(uint8_t(
+              std::strtoul(mcrl.data_hex.substr(i, 2).c_str(), nullptr, 16)));
+        }
+        ld.launch_data_present = !ld.launch_data.empty();
+      }
+    }
+    if (mcrl.present) {
+      cvars::launch_module = mcrl.module;
+      if (!mcrl.xbox_disc.empty()) {
+        emulator->InsertXboxGame(std::filesystem::path(mcrl.xbox_disc));
+      }
+      XELOGI("XPS360 mcrl: started by a title launch: package '{}', module "
+             "'{}', flags {:X}, {} bytes of launch data{}",
+             mcrl.package, mcrl.module, mcrl.flags, mcrl.data_hex.size() / 2,
+             mcrl.xbox_disc.empty() ? "" : ", original Xbox game in the drive");
+    }
+    const std::string boot_raw = ReadBootTarget();
+    emulator->set_on_launch_new_title(
+        [target, boot_raw](const std::string& host_path,
+                           const std::string& module, uint32_t flags,
+                           const std::string& data_hex,
+                           const std::string& xbox_disc,
+                           const std::string& package) {
+          xps360::launcher::TitleLaunch next;
+          next.present = true;
+          next.package = package;
+          next.module = module;
+          next.flags = flags;
+          next.data_hex = data_hex;
+          next.xbox_disc = xbox_disc;
+          // The same boot target keeps its launcher key, per-game files and
+          // session log name; another host file is named as it is.
+          std::string to =
+              host_path.empty() || host_path == target ? boot_raw : host_path;
+          // A loose default.xex game starting another executable beside it.
+          if (host_path.empty() && package.empty() && !module.empty() &&
+              module.find_first_of(":\\/") == std::string::npos &&
+              target.size() > 4 &&
+              LowerCase(target.substr(target.size() - 4)) == ".xex") {
+            to = target.substr(0, target.find_last_of('/') + 1) + module;
+            next.module.clear();
+          }
+          int rc = 0;
+          // Off the guest thread (a fiber's stack); LoadExec ends the process.
+          std::thread restart(
+              [&] { rc = xps360::launcher::RestartIntoTitle(to, next); });
+          restart.join();
+          XELOGE("XPS360 mcrl: the restart into the new title was refused "
+                 "({:08X}); the title ends",
+                 uint32_t(rc));
+          xe::FlushLog();
+        });
+    emulator->set_on_exit_to_dashboard([]() {
+      std::thread restart([] {
+        xps360::launcher::RestartToLauncherFromTitle(
+            "the title asked for the dashboard");
+      });
+      restart.join();
+      return false;  // refused: Edge ends the title (quick_exit) as before
+    });
+  }
   g_stage = "LaunchPath";
-  result = emulator->LaunchPath(target);
+  XPS360ManifestStart();  // XPS360 5a: manifest start
+  result = emulator->LaunchPath(target, mcrl.package);  // XPS360 mcrl
+  if (XSUCCEEDED(result)) {
+    XPS360ManifestSetGame(emulator.get());
+  }
   if (cvars::ps5_battle && xe::cpu::native::module().table) {
     XPS360StartBattle(emulator->processor());
   }
   XELOGI("LaunchPath -> {:08X}, {}", result, FlexibleMemoryText());
+  if (XFAILED(result)) {
+    // XPS360 lerr (user: "a missing game = a clear message"): the game could
+    // not start (its file gone since the dashboard listed it, a drive pulled
+    // out, a file the emulator can't read) - before, the screen stayed black
+    // here for ever. Back to the dashboard, which shows why.
+    struct stat st {};
+    const bool missing = stat(target.c_str(), &st) != 0;
+    std::string root;
+    const std::string drive = xps360::launcher::DriveName(target, &root);
+    const std::string kind = !missing ? "failed" : root == "/data" ? "missing" : "drive";
+    xps360::launcher::WriteSmallFile(
+        std::string(xps360::launcher::kDir) + "/launch_error.txt",
+        fmt::format("{}\n{}\n{}\n{:08X}\n", kind, target, drive, uint32_t(result)));
+    XELOGE("XPS360 lerr: the game could not start ({}: {}, {:08X}) - back to "
+           "the dashboard", kind, target, uint32_t(result));
+    xe::FlushLog();
+    xps360::launcher::RestartToLauncherFromTitle("the game could not start");
+  }
   // XPS360 cc-a: the title id the per-game file was picked by vs the one the
   // emulator runs (only when ps5_game_settings_files read one).
   if (g_cc_early_title_id && XSUCCEEDED(result) &&

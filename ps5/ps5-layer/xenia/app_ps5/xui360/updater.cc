@@ -765,10 +765,12 @@ void CheckWork(bool quiet) {
     // version (update/notified.txt).
     const std::string seen_file = std::string(kWorkRoot) + "/notified.txt";
     const std::string key = rel.version + " " + std::to_string(rel.build);
+    g_state.notified = false;
     if (quiet && launcher::ReadSmallFile(seen_file).find(key) == std::string::npos) {
       launcher::WriteSmallFile(seen_file, key + "\n");
       notify::Event(TF("XPS360 {} is available", ReleaseLabel(rel.version)),
                     i18n::T(std::string("Settings > System > Updates")));
+      g_state.notified = notify::Enabled();  // XPS360 upd1
     }
     g_state.release = std::move(rel);
     g_state.stage = Stage::kAvailable;

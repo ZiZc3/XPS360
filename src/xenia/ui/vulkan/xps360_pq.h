@@ -51,17 +51,21 @@ DECLARE_double(ps5_gamma_game);
 DECLARE_int32(ps5_upscale);
 DECLARE_int32(ps5_upscale_game);
 DECLARE_bool(ps5_pq_test);
+DECLARE_int32(ps5_deband);       // XPS360 dbnd
+DECLARE_int32(ps5_deband_game);
+DECLARE_int32(ps5_crt);          // XPS360 crt
+DECLARE_int32(ps5_crt_game);
 DECLARE_bool(ps5_fsr_rcas);
 
 namespace xps360::pq {
 
 // --- what the game gets now (live value, else game toml, else settings) ---
 int Aniso();        // 0 (the game's own filtering) or 16
-int Aa();           // 0 off, 1 FXAA, 2 SMAA
+int Aa();           // 0 off, 1 Intel CMAA 2 (FXAA before v1.5), 2 SMAA, 3 SMAA Ultra
 bool Cas();         // AMD CAS sharpening on
 int CasStrength();  // 0..100 (%)
 double Gamma();     // 0.80..1.40, 1.00 = neutral (> 1 brighter)
-int Upscale();      // 0 standard (bilinear), 1 FSR 1, 2 NVIDIA NIS
+int Upscale();      // 0 standard (bilinear), 1 FSR 1, 2 NVIDIA NIS, 3 Snapdragon GSR
 
 // --- live setters for the in-game Guide (clamped; not saved) ---
 void SetAniso(int value);         // 0 or 16 (anything > 0 = 16)
@@ -69,7 +73,13 @@ void SetAa(int value);            // 0..2
 void SetCas(bool on);
 void SetCasStrength(int percent);  // 0..100
 void SetGamma(double gamma);      // 0.80..1.40
-void SetUpscale(int value);       // 0..2
+void SetUpscale(int value);       // 0..3
+// XPS360 dbnd / crt: debanding (0 off, 1 on) at the game's size; the CRT
+// filter (0 off, 1 light, 2 strong) at the TV's size (the overlay's paint).
+int Deband();
+int Crt();
+void SetDeband(int value);
+void SetCrt(int value);
 // Drops every live value: back to the settings files' values.
 void ResetLive();
 

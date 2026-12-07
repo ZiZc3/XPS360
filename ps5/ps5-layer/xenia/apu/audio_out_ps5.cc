@@ -17,6 +17,11 @@
  *    to it (dlsym ESRCH for all, console 2026-11-26), and the PS5's own 3D  *
  *    API (sceAudioOut2 contexts) has no public layout;                      *
  *  - nothing queued: silence goes out, so the port keeps its clock;         *
+ *  - XPS360 au1 (GitHub issue #21, crackling in Renegade Ops, Ninja Gaiden *
+ *    II, Metal Gear Rising): a jitter buffer - at the start and after the   *
+ *    queue ran empty, silence until it holds ps5_audio_refill frames again  *
+ *    (at most 12 grains), so a hiccup in the game's sound is one short gap,  *
+ *    not crackling;                                                          *
  *  - a port that can't open: the driver releases slots at once, like the    *
  *    no-op driver, so the game never stalls waiting on sound.               *
  ******************************************************************************
@@ -48,6 +53,18 @@
 DEFINE_uint32(ps5_audio_stats, 10,
               "XPS360: seconds between 'XPS360 audio:' lines (gaps, late "
               "output, queue, peak, clipping). 0: off.",
+              "XPS360");
+// XPS360 au1: Edge's worker pumps the game's sound on its own 5.33 ms timer
+// and the port plays on the console's clock, so the frames waiting between
+// them (with 8 slots: up to 6) stayed wherever the start left them - Renegade
+// Ops on one console: 6 one run, 1 the next. At 1 a 32 ms pause of the game's
+// sound (seen in the stereo capture) emptied the port: holes of silence, heard
+// as crackling. Now a run starts (and restarts after an empty queue) only with
+// this many frames waiting; 0 = the old behaviour.
+DEFINE_uint32(ps5_audio_refill, 6,
+              "XPS360 au1: frames of game sound the output waits for before "
+              "it starts, and again after it ran empty (a jitter buffer; "
+              "6 = 32 ms). 0: start at once (old).",
               "XPS360");
 DEFINE_uint32(ps5_audio_capture, 0,
               "XPS360: seconds of sound captured to /data/xps360/capture "
@@ -262,6 +279,9 @@ void AudioOutDriver::OutputLoop() {
   bool capture_owner = false;
   bool started = false;
   uint64_t first_frame_us = 0;
+  // XPS360 au1: refilling the jitter buffer (silence out, no frame taken).
+  bool refill = cvars::ps5_audio_refill > 0;
+  uint32_t refill_grains = 0, refills = 0;
   uint64_t last_return_us = NowUs();
   w.start_us = last_return_us;
 
@@ -282,10 +302,30 @@ void AudioOutDriver::OutputLoop() {
       if (queued_.empty()) {
         cond_.wait_for(lock, std::chrono::milliseconds(4));
       }
-      if (!queued_.empty() && !paused_) {
+      // XPS360 au1: the jitter buffer.
+      const size_t target = std::min<size_t>(cvars::ps5_audio_refill, kMaxQueued - 1);
+      if (refill && !paused_) {
+        if (!target || queued_.size() >= target ||
+            (!queued_.empty() && refill_grains >= 12)) {
+          refill = false;
+          if (started && refills <= 20) {
+            XELOGI("XPS360 au1: sound refilled to {} frames after {} grains "
+                   "of silence (refill #{})",
+                   queued_.size(), refill_grains, refills);
+          }
+        } else if (!queued_.empty()) {
+          ++refill_grains;
+        }
+      }
+      if (!refill && !queued_.empty() && !paused_) {
         frame = std::move(queued_.front());
         queued_.pop_front();
         have = true;
+      } else if (!refill && queued_.empty() && !paused_ && started && target) {
+        // Ran empty: wait for the buffer to fill again.
+        refill = true;
+        refill_grains = 0;
+        ++refills;
       }
       depth = uint32_t(queued_.size());
       submit_gap_us = submit_gap_max_us_;

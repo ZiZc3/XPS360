@@ -388,7 +388,9 @@ void ParsedTextureFetchInstruction::Disassemble(StringBuffer* out) const {
   } else {
     out->Append("      ");
   }
-  out->Append(opcode_name);
+  // XPS360 sk2 (#27 Skate 2): microcode the shader radar finds in a game file
+  // can hold a fetch opcode with no name (null): print its place instead.
+  out->Append(opcode_name ? opcode_name : "tfetch_unknown");
   out->Append(' ');
   bool needs_comma = false;
   if (has_result()) {
@@ -488,7 +490,7 @@ void ParsedAluInstruction::Disassemble(StringBuffer* out) const {
     } else {
       out->Append("      ");
     }
-    out->Append(vector_opcode_name);
+    out->Append(vector_opcode_name ? vector_opcode_name : "alu_unknown");  // XPS360 sk2
     if (vector_and_constant_result.is_clamped) {
       out->Append("_sat");
     }
@@ -507,7 +509,7 @@ void ParsedAluInstruction::Disassemble(StringBuffer* out) const {
     } else {
       out->Append("      ");
     }
-    out->Append(scalar_opcode_name);
+    out->Append(scalar_opcode_name ? scalar_opcode_name : "alu_unknown");  // XPS360 sk2
     if (scalar_result.is_clamped) {
       out->Append("_sat");
     }

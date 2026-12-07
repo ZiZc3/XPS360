@@ -9,8 +9,9 @@
  * submission): the overlay is never anti-aliased, sharpened or brightened. *
  *                                                                            *
  *   copy guest output -> frame image                                         *
- *   FXAA (ps5_aa = 1): one pass; SMAA (2): edges -> weights -> blend, into   *
- *   the guest output                                                         *
+ *   CMAA2 (ps5_aa = 1, XPS360 cmaa2: Intel CMAA 2, 5 passes; FXAA if it    *
+ *   cannot be set up); SMAA (2): edges -> weights -> blend, into the guest   *
+ *   output                                                                   *
  *   CAS / brightness: (copy again after SMAA) frame image -> guest output    *
  *                                                                            *
  * All of our images stay in GENERAL; one memory barrier between passes.     *
@@ -50,6 +51,8 @@ namespace shaders {
 #include "xenia/gpu/shaders/bytecode/vulkan_spirv/xps360_pq_smaa_blend_cs.h"
 #include "xenia/gpu/shaders/bytecode/vulkan_spirv/xps360_pq_smaa_edge_cs.h"
 #include "xenia/gpu/shaders/bytecode/vulkan_spirv/xps360_pq_smaa_weight_cs.h"
+#include "xenia/gpu/shaders/bytecode/vulkan_spirv/xps360_pq_smaa_edge_ultra_cs.h"    // XPS360 smu
+#include "xenia/gpu/shaders/bytecode/vulkan_spirv/xps360_pq_smaa_weight_ultra_cs.h"  // XPS360 smu
 }  // namespace shaders
 // SMAA's precomputed textures (iryoku/smaa Textures/, MIT).
 #include "xenia/gpu/vulkan/xps360_smaa_areatex.h"
@@ -86,6 +89,8 @@ struct State {
   VkPipelineLayout layout = VK_NULL_HANDLE;
   VkDescriptorPool pool = VK_NULL_HANDLE;
   VkPipeline pipes[kPassCount] = {};
+  // XPS360 smu: SMAA Ultra's edge + weight passes (the same sets as High's).
+  VkPipeline ultra_edge = VK_NULL_HANDLE, ultra_weight = VK_NULL_HANDLE;
   VkDescriptorSet sets[kSetRows][kPassCount] = {};
   // XPS360 pqlive: the raw frame (GPU thread writes; the overlay thread reads
   // it after raw_gen, once no game frame came for a while).
@@ -256,6 +261,18 @@ bool Init(const ui::vulkan::VulkanDevice* device) {
     }
     xps360_h4::Name(g.pipes[i], progs[i].name, 0);
   }
+  // XPS360 smu: SMAA Ultra (missing = Anti-aliasing 3 runs SMAA High).
+  g.ultra_edge = ui::vulkan::util::CreateComputePipeline(
+      device, g.layout, shaders::xps360_pq_smaa_edge_ultra_cs,
+      sizeof(shaders::xps360_pq_smaa_edge_ultra_cs));
+  g.ultra_weight = ui::vulkan::util::CreateComputePipeline(
+      device, g.layout, shaders::xps360_pq_smaa_weight_ultra_cs,
+      sizeof(shaders::xps360_pq_smaa_weight_ultra_cs));
+  if (g.ultra_edge) xps360_h4::Name(g.ultra_edge, "pq smaa ultra edges", 0);
+  if (g.ultra_weight) xps360_h4::Name(g.ultra_weight, "pq smaa ultra weights", 0);
+  if (!g.ultra_edge || !g.ultra_weight) {
+    XELOGE("XPS360 smu: SMAA Ultra pipelines failed - SMAA High instead");
+  }
   if (!MakeImg(device, AREATEX_WIDTH, AREATEX_HEIGHT, VK_FORMAT_R8G8_UNORM,
                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                g.area) ||
@@ -374,6 +391,367 @@ void ApplyAniso() {
          cvars::anisotropic_override);
 }
 
+// ------------------------------------------------------------ cmaa2
+// XPS360 cmaa2 (user: "replace the FXAA with this one"): Anti-aliasing 1 is
+// Intel's CMAA 2 (gpu/vulkan/cmaa2, Apache-2.0) - FXAA only if CMAA2 could
+// not be set up. Five dispatches on the game's frame: edges, item counts,
+// shape candidates, item counts (+ counters cleared for the next frame),
+// colours applied. It writes only the pixels it changes, straight into the
+// output image (which holds the frame: the guest output, or the paused
+// frame's copy), reading our frame copy. The shape and apply passes are
+// DispatchIndirect with the counts the GPU wrote (the deferred command
+// buffer's CmdXps360DispatchIndirect, tools/patch_src_ps5.py "cmaa2"): run
+// for the lists' whole capacity they cost +6.6 ms at 3456x1920. Its own layout (storage
+// buffers); its working set per path (game frames / the Guide's paused
+// frame), sized for the frame.
+namespace cmaa {
+namespace spirv {
+#include "xenia/gpu/vulkan/cmaa2/xps360_cmaa2_spv.h"
+}  // namespace spirv
+enum Pass : uint32_t { kEdges, kArgs, kProcess, kApply, kPasses };
+constexpr uint32_t kBuffers = 5;  // candidates, locations, items, control, indirect
+
+struct Work {
+  uint32_t w = 0, h = 0;
+  Img edges, heads;
+  VkBuffer buf[kBuffers] = {};
+  VkDeviceMemory mem[kBuffers] = {};
+  VkDeviceSize size[kBuffers] = {};
+  bool fresh = false;  // just made: GENERAL + the counters zeroed
+};
+struct State {
+  bool tried = false, ok = false;
+  VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  VkDescriptorPool pool = VK_NULL_HANDLE;
+  VkPipeline pipes[kPasses] = {};
+  // Sets: the game's frames (kFrames, the guest output view changes), then
+  // 2 for the paused frame (one may be in flight while the other is written).
+  VkDescriptorSet sets[kFrames + 2] = {};
+  Work game, held;
+  uint32_t held_row = 0;
+  std::vector<std::pair<uint64_t, Work>> trash;  // game path, by submission
+};
+State c;
+
+void FreeWork(const ui::vulkan::VulkanDevice* device, Work& w) {
+  const auto& dfn = device->functions();
+  const VkDevice dev = device->device();
+  DestroyImg(device, w.edges);
+  DestroyImg(device, w.heads);
+  for (uint32_t i = 0; i < kBuffers; ++i) {
+    if (w.buf[i]) dfn.vkDestroyBuffer(dev, w.buf[i], nullptr);
+    if (w.mem[i]) dfn.vkFreeMemory(dev, w.mem[i], nullptr);
+  }
+  w = Work();
+}
+
+bool Init(const ui::vulkan::VulkanDevice* device) {
+  const auto& dfn = device->functions();
+  const VkDevice dev = device->device();
+  // 0 point sampler, 1 the frame copy, 2 the output, 3 edges, 4-6 lists,
+  // 7 list heads, 8 control, 9 indirect args (written, not used as such).
+  VkDescriptorSetLayoutBinding b[10] = {};
+  const VkDescriptorType types[10] = {
+      VK_DESCRIPTOR_TYPE_SAMPLER,        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+      VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+  for (uint32_t i = 0; i < 10; ++i) {
+    b[i].binding = i;
+    b[i].descriptorType = types[i];
+    b[i].descriptorCount = 1;
+    b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+  }
+  b[0].pImmutableSamplers = &g.point;
+  VkDescriptorSetLayoutCreateInfo dsl = {
+      VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+  dsl.bindingCount = 10;
+  dsl.pBindings = b;
+  if (dfn.vkCreateDescriptorSetLayout(dev, &dsl, nullptr, &c.set_layout) !=
+      VK_SUCCESS) {
+    return false;
+  }
+  VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  li.setLayoutCount = 1;
+  li.pSetLayouts = &c.set_layout;
+  if (dfn.vkCreatePipelineLayout(dev, &li, nullptr, &c.layout) != VK_SUCCESS) {
+    return false;
+  }
+  constexpr uint32_t kSets = kFrames + 2;
+  VkDescriptorPoolSize sizes[4] = {
+      {VK_DESCRIPTOR_TYPE_SAMPLER, kSets},
+      {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kSets},
+      {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * kSets},
+      {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 * kSets}};
+  VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  pi.maxSets = kSets;
+  pi.poolSizeCount = 4;
+  pi.pPoolSizes = sizes;
+  if (dfn.vkCreateDescriptorPool(dev, &pi, nullptr, &c.pool) != VK_SUCCESS) {
+    return false;
+  }
+  VkDescriptorSetLayout layouts[kSets];
+  for (auto& l : layouts) l = c.set_layout;
+  VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+  ai.descriptorPool = c.pool;
+  ai.descriptorSetCount = kSets;
+  ai.pSetLayouts = layouts;
+  if (dfn.vkAllocateDescriptorSets(dev, &ai, c.sets) != VK_SUCCESS) {
+    return false;
+  }
+  struct {
+    const uint32_t* code;
+    size_t size;
+    const char* name;
+  } const progs[kPasses] = {
+      {spirv::kXps360Cmaa2_edges, sizeof(spirv::kXps360Cmaa2_edges), "pq cmaa2 edges"},
+      {spirv::kXps360Cmaa2_args, sizeof(spirv::kXps360Cmaa2_args), "pq cmaa2 counts"},
+      {spirv::kXps360Cmaa2_process, sizeof(spirv::kXps360Cmaa2_process),
+       "pq cmaa2 shapes"},
+      {spirv::kXps360Cmaa2_apply, sizeof(spirv::kXps360Cmaa2_apply), "pq cmaa2 apply"}};
+  for (uint32_t i = 0; i < kPasses; ++i) {
+    c.pipes[i] = ui::vulkan::util::CreateComputePipeline(device, c.layout,
+                                                         progs[i].code, progs[i].size);
+    if (!c.pipes[i]) {
+      XELOGE("XPS360 cmaa2: the {} pipeline failed", progs[i].name);
+      return false;
+    }
+    xps360_h4::Name(c.pipes[i], progs[i].name, 0);
+  }
+  return true;
+}
+
+// Once, on the first frame with CMAA2 chosen. False = FXAA instead.
+bool Ready(const ui::vulkan::VulkanDevice* device) {
+  if (!c.tried) {
+    c.tried = true;
+    c.ok = Init(device);
+    XELOGI("XPS360 cmaa2: Intel CMAA 2 {}", c.ok ? "ready (anti-aliasing 1)"
+                                                 : "could not be set up - FXAA instead");
+  }
+  return c.ok;
+}
+
+// The working set for |w| x |h| (Intel's sizes: candidates w*h/4, blend
+// items w*h/2, list heads (w*h+3)/6 - their 99.99 % case; more is dropped).
+bool MakeWork(const ui::vulkan::VulkanDevice* device, uint32_t w, uint32_t h,
+              Work& out) {
+  out = Work();
+  const VkImageUsageFlags st = VK_IMAGE_USAGE_STORAGE_BIT;
+  if (!MakeImg(device, (w + 1) / 2, h, VK_FORMAT_R32_UINT, st, out.edges) ||
+      !MakeImg(device, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R32_UINT, st, out.heads)) {
+    FreeWork(device, out);
+    return false;
+  }
+  const VkDeviceSize px = VkDeviceSize(w) * h;
+  out.size[0] = std::max<VkDeviceSize>(px / 4, 64) * 4;
+  out.size[1] = std::max<VkDeviceSize>((px + 3) / 6, 64) * 4;
+  out.size[2] = std::max<VkDeviceSize>(px / 2, 64) * 8;
+  out.size[3] = 16 * 4;
+  out.size[4] = 4 * 4;
+  for (uint32_t i = 0; i < kBuffers; ++i) {
+    if (!ui::vulkan::util::CreateDedicatedAllocationBuffer(
+            device, out.size[i],
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+            ui::vulkan::util::MemoryPurpose::kDeviceLocal, out.buf[i], out.mem[i])) {
+      FreeWork(device, out);
+      return false;
+    }
+  }
+  out.w = w;
+  out.h = h;
+  out.fresh = true;
+  XELOGI("XPS360 cmaa2: working set {}x{} ({:.1f} MB)", w, h,
+         double(out.size[0] + out.size[1] + out.size[2] +
+                VkDeviceSize((w + 1) / 2) * h * 4 +
+                VkDeviceSize((w + 1) / 2) * ((h + 1) / 2) * 4) /
+             1048576.0);
+  return true;
+}
+
+void WriteSet(const ui::vulkan::VulkanDevice* device, VkDescriptorSet set,
+              VkImageView color, VkImageView out, const Work& wk) {
+  VkDescriptorImageInfo img[4] = {
+      {VK_NULL_HANDLE, color, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, wk.edges.view, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, wk.heads.view, VK_IMAGE_LAYOUT_GENERAL}};
+  VkDescriptorBufferInfo bi[kBuffers];
+  for (uint32_t i = 0; i < kBuffers; ++i) bi[i] = {wk.buf[i], 0, VK_WHOLE_SIZE};
+  VkWriteDescriptorSet wr[9] = {};
+  const uint32_t binding[9] = {1, 2, 3, 7, 4, 5, 6, 8, 9};
+  for (uint32_t i = 0; i < 9; ++i) {
+    VkWriteDescriptorSet& x = wr[i];
+    x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    x.dstSet = set;
+    x.dstBinding = binding[i];
+    x.descriptorCount = 1;
+    if (i < 4) {
+      x.descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+      x.pImageInfo = &img[i];
+    } else {
+      x.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+      x.pBufferInfo = &bi[i - 4];
+    }
+  }
+  device->functions().vkUpdateDescriptorSets(device->device(), 9, wr, 0, nullptr);
+}
+
+// The five dispatches. |rec| records: Barrier(src, src_access, dst,
+// dst_access), General(images...), Fill(buffer, size), Run(pipeline, set,
+// x, y, z), Indirect(pipeline, set, buffer). The frame copy is ready for compute reads; the output holds the
+// frame. Leaves the output's writes for the caller's next barrier.
+template <typename Rec>
+uint32_t Record(Rec& rec, Work& wk, VkDescriptorSet set) {
+  if (wk.fresh) {
+    wk.fresh = false;
+    rec.General(wk.edges.image, wk.heads.image);
+    rec.Fill(wk.buf[3], wk.size[3]);
+    rec.Barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+  }
+  // Compute (and the indirect counts' reads) -> compute + indirect reads.
+  auto c2c = [&] {
+    rec.Barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                    VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                    VK_ACCESS_INDIRECT_COMMAND_READ_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                    VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                    VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+  };
+  // The previous frame's CMAA2 (same working set) is done with it.
+  c2c();
+  const uint32_t kOut = 14 * 2;  // (CMAA2_CS_INPUT_KERNEL_SIZE - 2) * 2
+  rec.Run(c.pipes[kEdges], set, (wk.w + kOut - 1) / kOut, (wk.h + kOut - 1) / kOut, 1);
+  c2c();
+  rec.Run(c.pipes[kArgs], set, 2, 1, 1);
+  c2c();
+  rec.Indirect(c.pipes[kProcess], set, wk.buf[4]);
+  c2c();
+  rec.Run(c.pipes[kArgs], set, 1, 2, 1);
+  c2c();
+  rec.Indirect(c.pipes[kApply], set, wk.buf[4]);
+  return 5;
+}
+
+// GPU thread: the game's frame. The working set follows the frame's size.
+struct DcbRec {
+  DeferredCommandBuffer& dcb;
+  void Barrier(VkPipelineStageFlags s, VkAccessFlags sa, VkPipelineStageFlags d,
+               VkAccessFlags da) {
+    xps360_pq::Barrier(dcb, s, sa, d, da);
+  }
+  void General(VkImage a, VkImage b) { ToGeneral(dcb, {a, b}); }
+  void Fill(VkBuffer buf, VkDeviceSize size) { dcb.CmdVkFillBuffer(buf, 0, size, 0); }
+  void Run(VkPipeline p, VkDescriptorSet set, uint32_t x, uint32_t y, uint32_t z) {
+    dcb.CmdVkBindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    dcb.CmdVkBindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set,
+                                0, nullptr);
+    dcb.CmdVkDispatch(x, y, z);
+  }
+  void Indirect(VkPipeline p, VkDescriptorSet set, VkBuffer args) {
+    dcb.CmdVkBindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    dcb.CmdVkBindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set,
+                                0, nullptr);
+    dcb.CmdXps360DispatchIndirect(args, 0);
+  }
+};
+uint32_t RunGame(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
+                 VkImageView color, VkImageView out, uint32_t w, uint32_t h,
+                 uint32_t frame_index, uint64_t current_sub, uint64_t completed_sub) {
+  for (size_t i = 0; i < c.trash.size();) {
+    if (c.trash[i].first <= completed_sub) {
+      FreeWork(device, c.trash[i].second);
+      c.trash[i] = c.trash.back();
+      c.trash.pop_back();
+    } else {
+      ++i;
+    }
+  }
+  if (c.game.w != w || c.game.h != h) {
+    if (c.game.w) c.trash.push_back({current_sub, c.game});
+    c.game = Work();
+    if (!MakeWork(device, w, h, c.game)) {
+      XELOGE("XPS360 cmaa2: no {}x{} working set - no anti-aliasing", w, h);
+      return 0;
+    }
+  }
+  const VkDescriptorSet set = c.sets[frame_index % kFrames];
+  WriteSet(device, set, color, out, c.game);
+  DcbRec rec{dcb};
+  return Record(rec, c.game, set);
+}
+
+// Overlay thread: the paused frame (its own working set and sets).
+struct RawRec {
+  const ui::vulkan::VulkanDevice* device;
+  VkCommandBuffer cmd;
+  void Barrier(VkPipelineStageFlags s, VkAccessFlags sa, VkPipelineStageFlags d,
+               VkAccessFlags da) {
+    VkMemoryBarrier m = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, sa, da};
+    device->functions().vkCmdPipelineBarrier(cmd, s, d, 0, 1, &m, 0, nullptr, 0,
+                                             nullptr);
+  }
+  void General(VkImage a, VkImage b) {
+    VkImageMemoryBarrier x[2] = {};
+    VkImage imgs[2] = {a, b};
+    for (int i = 0; i < 2; ++i) {
+      x[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+      x[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+      x[i].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      x[i].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+      x[i].srcQueueFamilyIndex = x[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      x[i].image = imgs[i];
+      x[i].subresourceRange = ui::vulkan::util::InitializeSubresourceRange();
+    }
+    device->functions().vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
+        nullptr, 0, nullptr, 2, x);
+  }
+  void Fill(VkBuffer buf, VkDeviceSize size) {
+    device->functions().vkCmdFillBuffer(cmd, buf, 0, size, 0);
+  }
+  void Run(VkPipeline p, VkDescriptorSet set, uint32_t x, uint32_t y, uint32_t z) {
+    const auto& dfn = device->functions();
+    dfn.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    dfn.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1,
+                                &set, 0, nullptr);
+    dfn.vkCmdDispatch(cmd, x, y, z);
+  }
+  void Indirect(VkPipeline p, VkDescriptorSet set, VkBuffer args) {
+    const auto& dfn = device->functions();
+    dfn.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    dfn.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1,
+                                &set, 0, nullptr);
+    dfn.vkCmdDispatchIndirect(cmd, args, 0);
+  }
+};
+bool RunHeld(const ui::vulkan::VulkanDevice* device, VkCommandBuffer cmd,
+             VkImageView color, VkImageView out, uint32_t w, uint32_t h) {
+  if (!c.ok) return false;
+  if (c.held.w != w || c.held.h != h) {
+    // An older paused-frame set: its repaints are long done (the Guide
+    // repaints a paused frame at most every few frames).
+    if (c.held.w) FreeWork(device, c.held);
+    if (!MakeWork(device, w, h, c.held)) return false;
+  }
+  c.held_row ^= 1;
+  const VkDescriptorSet set = c.sets[kFrames + c.held_row];
+  WriteSet(device, set, color, out, c.held);
+  RawRec rec{device, cmd};
+  Record(rec, c.held, set);
+  return true;
+}
+}  // namespace cmaa
+
 // ------------------------------------------------------------ pqlive
 // What the passes on a frame depend on (not AF / upscaling: not ours here).
 uint32_t PassKey() {
@@ -381,6 +759,7 @@ uint32_t PassKey() {
   const double gamma = ::xps360::pq::Gamma();
   const bool gamma_on = std::fabs(gamma - 1.0) > 0.004;
   return uint32_t(::xps360::pq::Aa()) | (cas ? 4u : 0u) |
+         (::xps360::pq::Deband() ? 1u << 20 : 0u) |  // XPS360 dbnd
          (cas ? uint32_t(::xps360::pq::CasStrength()) << 3 : 0u) |
          (gamma_on ? uint32_t(std::lround(gamma * 100.0)) << 10 : 0u);
 }
@@ -542,9 +921,13 @@ bool HeldRecord(void* command_buffer, void* frame_image, uint32_t w, uint32_t h)
   const int strength = ::xps360::pq::CasStrength();
   const double gamma = ::xps360::pq::Gamma();
   const bool gamma_on = std::fabs(gamma - 1.0) > 0.004;
-  const bool smaa = aa == 2 && g.h_tex;
-  const bool fxaa = aa == 1;
-  const bool finish = cas || gamma_on;
+  const bool smaa = (aa == 2 || aa == 3) && g.h_tex;  // XPS360 smu: 3 = Ultra
+  const bool ultra = aa == 3 && g.ultra_edge && g.ultra_weight;
+  // XPS360 cmaa2: CMAA2 once the game's frames set it up; else FXAA.
+  const bool cmaa2 = aa == 1 && cmaa::c.ok;
+  const bool fxaa = aa == 1 && !cmaa2;
+  const bool deband = ::xps360::pq::Deband() != 0;  // XPS360 dbnd
+  const bool finish = cas || gamma_on || deband;
   auto barrier = [&](VkPipelineStageFlags src, VkAccessFlags src_access,
                      VkPipelineStageFlags dst_stage, VkAccessFlags dst_access) {
     VkMemoryBarrier m = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, src_access,
@@ -604,9 +987,13 @@ bool HeldRecord(void* command_buffer, void* frame_image, uint32_t w, uint32_t h)
   push.inv_gamma = float(1.0 / gamma);
   push.cas_on = cas ? 1 : 0;
   push.gamma_on = gamma_on ? 1 : 0;
+  push.pad[0] = deband ? 1u : 0u;  // XPS360 dbnd
   const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
   auto dispatch = [&](Pass p) {
-    dfn.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipes[p]);
+    VkPipeline pipe = g.pipes[p];
+    if (ultra && p == kEdge) pipe = g.ultra_edge;      // XPS360 smu
+    if (ultra && p == kWeight) pipe = g.ultra_weight;
+    dfn.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     dfn.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.layout, 0,
                                 1, &g.sets[g.h_row][p], 0, nullptr);
     dfn.vkCmdPushConstants(cmd, g.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -619,8 +1006,14 @@ bool HeldRecord(void* command_buffer, void* frame_image, uint32_t w, uint32_t h)
             VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
   };
   VkImage result = g.raw.image;  // nothing on: the game's frame as it drew it
-  if (smaa || fxaa || finish) {
+  if (smaa || fxaa || cmaa2 || finish) {
     copy(g.raw.image, g.h_color.image);
+    if (cmaa2) {
+      // XPS360 cmaa2: the output holds the frame; CMAA2 changes its edges.
+      copy(g.raw.image, g.h_out.image);
+      cmaa::RunHeld(g.device, cmd, g.h_color.view, g.h_out.view, w, h);
+      if (finish) copy(g.h_out.image, g.h_color.image);
+    }
     if (smaa) {
       dispatch(kEdge);
       compute_to_compute();
@@ -663,7 +1056,7 @@ bool HeldRecord(void* command_buffer, void* frame_image, uint32_t w, uint32_t h)
   g.held_key = key;
   XELOGI("XPS360 pqlive: paused frame redone {}x{}: {}{}", w, h,
          ::xps360::pq::Describe(),
-         aa == 2 && !smaa ? " (SMAA textures not up yet: no AA)" : "");
+         aa >= 2 && !smaa ? " (SMAA textures not up yet: no AA)" : "");
   return true;
 }
 
@@ -684,6 +1077,7 @@ uint32_t Run(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
   const bool gamma_on = std::fabs(gamma - 1.0) > 0.004;
   {
     const uint32_t state = uint32_t(aa) | (cas ? 4u : 0u) | uint32_t(strength) << 3 |
+                           uint32_t(::xps360::pq::Deband()) << 29 |  // XPS360 dbnd
                            uint32_t(std::lround(gamma * 100.0)) << 10 |
                            uint32_t(::xps360::pq::Aniso()) << 20 |
                            uint32_t(::xps360::pq::Upscale()) << 25;
@@ -711,9 +1105,11 @@ uint32_t Run(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
   // XPS360 fxaa: ps5_aa = 1 is this pass, with this file's own layout. (The
   // old GPU page faults came from our FXAA shader put into Edge's FXAA
   // pipeline, whose layout it does not match - Edge's swap FXAA stays off.)
-  const bool smaa = aa == 2;
-  const bool fxaa = aa == 1;
-  const bool finish = cas || gamma_on;
+  const bool smaa = aa == 2 || aa == 3;  // XPS360 smu: 3 = SMAA Ultra
+  const bool ultra = aa == 3 && g.ultra_edge && g.ultra_weight;
+  bool fxaa = aa == 1;  // XPS360 cmaa2: CMAA2 when it is set up (below)
+  const bool deband = ::xps360::pq::Deband() != 0;  // XPS360 dbnd
+  const bool finish = cas || gamma_on || deband;
   // XPS360 pqlive: with an overlay on the frame, keep it raw for the Guide's
   // paused repaints (and have SMAA's textures ready for them).
   const bool keep_raw = ui::vulkan::xps360_pq::overlay_drawn.load(
@@ -729,12 +1125,18 @@ uint32_t Run(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
     }
   }
   if (!g.ok) return 0;
+  // XPS360 cmaa2: Anti-aliasing 1 = Intel CMAA 2; FXAA only if it failed.
+  bool cmaa2 = false;
+  if (fxaa && cmaa::Ready(device)) {
+    cmaa2 = true;
+    fxaa = false;
+  }
   if (keep_raw) {
     if (!g.tex_uploaded) UploadTextures(dcb, current_sub);
     g.tex_ready.store(g.tex_uploaded, std::memory_order_release);
     CaptureRaw(dcb, guest_image, w, h, current_sub, PassKey());
   }
-  if (!smaa && !fxaa && !finish) return 0;
+  if (!smaa && !fxaa && !cmaa2 && !finish) return 0;
   if (!Size(w, h, current_sub)) return 0;
   if (smaa && !g.tex_uploaded) {
     UploadTextures(dcb, current_sub);
@@ -796,6 +1198,7 @@ uint32_t Run(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
   push.inv_gamma = float(1.0 / gamma);
   push.cas_on = cas ? 1 : 0;
   push.gamma_on = gamma_on ? 1 : 0;
+  push.pad[0] = deband ? 1u : 0u;  // XPS360 dbnd
   const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
 
   // The h4 GPU meter (ps5_h4_gpu_meter) times our dispatches by name only in
@@ -823,7 +1226,10 @@ uint32_t Run(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
             VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
   };
   auto dispatch = [&](Pass p) {
-    dcb.CmdVkBindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g.pipes[p]);
+    VkPipeline pipe = g.pipes[p];
+    if (ultra && p == kEdge) pipe = g.ultra_edge;      // XPS360 smu
+    if (ultra && p == kWeight) pipe = g.ultra_weight;
+    dcb.CmdVkBindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     dcb.CmdVkBindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, g.layout, 0, 1,
                                 &g.sets[frame_index][p], 0, nullptr);
     dcb.CmdVkPushConstants(g.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -847,6 +1253,12 @@ uint32_t Run(const ui::vulkan::VulkanDevice* device, DeferredCommandBuffer& dcb,
   }
   if (fxaa) {
     dispatch(kFxaa);
+    if (finish) copy_frame();
+  }
+  if (cmaa2) {
+    // XPS360 cmaa2: reads the frame copy, writes its edges into the guest output.
+    dispatch_count += cmaa::RunGame(device, dcb, g.color.view, guest_view, w, h,
+                                    frame_index, current_sub, completed_sub);
     if (finish) copy_frame();
   }
   if (finish) dispatch(kFinish);

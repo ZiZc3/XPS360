@@ -294,6 +294,7 @@ std::string FollowsHelp(const std::string& where, const std::string& value) {
 }
 const char* PageName(int kind) {
   if (kind == kGoCatPage) return "Game Options category";  // XPS360 gocat
+  if (kind == 107) return "Cover art";                      // XPS360 cov picker
   if (kind >= 104 && kind <= 106) return "Saved games";     // XPS360 sm
   // XPS360 ctrl: Controller took Resolution's place; + Rumble and triggers.
   static const char* const names[] = {"Game Options", "Achievements", "Display",
@@ -390,6 +391,7 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
   if (Ui9BuildPage(id, kind, game)) return;  // XPS360 ui9 (metro_content.inc)
   if (LangBuildPage(id, kind, game)) return;  // XPS360 lang (metro_lang.inc)
   if (SavesBuildPage(id, kind, game)) return;  // XPS360 sm (metro_saves.inc)
+  if (CoverBuildPage(id, kind, game)) return;  // XPS360 cov (metro_cover.inc)
   struct Snap {
     std::vector<Game> games;
     std::vector<std::string> titles;
@@ -642,6 +644,28 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             rows.push_back(std::move(r));
           }
           {
+            // XPS360 dbnd: this game's debanding (its own toml).
+            const int v = options::SettingIntIn(file, "ps5_deband_game", -1);
+            Row r;
+            r.kind = Row::kChoice;
+            r.label = "Debanding";
+            r.choices = {"Default", "Off", "On"};
+            r.choice = std::clamp(v + 1, 0, 2);
+            r.help = "Some games show colour fades as stripes (banding) in dark skies, fog and "
+                     "glow. Debanding smooths them into an even fade; edges and texture detail "
+                     "are kept.";
+            r.choice_help = {
+                FollowsHelp("Settings > Display", cvars::ps5_deband ? "On" : "Off"),
+                "The game's own picture",
+                "Smooth colour fades: no stripes in skies, fog and glow"};
+            r.act = [file](Row& row) {
+              std::thread([file, c = row.choice] {
+                options::SetSettingIn(file, "ps5_deband_game", std::to_string(c - 1));
+              }).detach();
+            };
+            rows.push_back(std::move(r));
+          }
+          {
             // XPS360 at: ps5_async_textures in the game's own toml (off).
             Row r;
             r.kind = Row::kToggle;
@@ -841,6 +865,8 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
             r.act = [this, gi](Row&) { RemoveFromLibraryMenu(gi); };
             rows.push_back(std::move(r));
           }
+          // XPS360 cov (GitHub issue #19): own cover + background (metro_cover.inc).
+          CoverRows(rows, g, gi);
         }
         post(std::move(rows), TF("Game Options  \xC2\xB7  {}", i18n::T(kGoCats[cat].name)));
       }).detach();
@@ -1170,6 +1196,26 @@ void MetroHome::BuildPage(uint32_t id, PageKind kind, int game) {
           }).detach();
         };
         rows.push_back(std::move(o));
+      }
+      {
+        // XPS360 dbnd (user: in Performance): debanding for all games.
+        Row d;
+        d.kind = Row::kChoice;
+        d.label = "Debanding";
+        d.choices = {"Off", "On"};
+        d.choice = std::clamp(int(cvars::ps5_deband), 0, 1);
+        d.help = "Some games show colour fades as stripes (banding) in dark skies, fog and "
+                 "glow. Debanding smooths them into an even fade; edges and texture detail "
+                 "are kept.";
+        d.choice_help = {"The game's own picture",
+                         "Smooth colour fades: no stripes in skies, fog and glow"};
+        d.act = [](Row& row) {
+          cvars::ps5_deband = row.choice;
+          std::thread([v = row.choice] {
+            options::SetSetting("ps5_deband", std::to_string(v));
+          }).detach();
+        };
+        rows.push_back(std::move(d));
       }
       {
         // XPS360 lsfg: frame generation for all games (ps5_frame_gen +

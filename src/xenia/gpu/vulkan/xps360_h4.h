@@ -270,7 +270,7 @@ inline void Report(uint32_t metered_frames) {
   std::sort(rows.begin(), rows.end(),
             [](const Row& x, const Row& y) { return x.e.ns > y.e.ns; });
   std::string top;
-  for (size_t i = 0; i < rows.size() && i < 24; ++i) {
+  for (size_t i = 0; i < rows.size() && i < 64; ++i) {  // XPS360 cmaa2: 64 (was 24)
     const Row& r = rows[i];
     std::string what;
     switch (r.kind) {

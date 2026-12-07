@@ -823,6 +823,9 @@ const std::vector<Credit>& Credits() {
       {"AMD FidelityFX CAS / FSR 1", "MIT",
        "CAS sharpening (via XPSemu) and FSR 1 upscaling"},  // XPS360 pq
       {"NVIDIA Image Scaling (NIS)", "MIT", "NVIDIA NIS upscaling"},  // XPS360 nis
+      {"Snapdragon Game Super Resolution (Qualcomm)", "BSD-3-Clause",
+       "Snapdragon GSR upscaling"},  // XPS360 sgsr
+      {"CMAA 2 (Intel)", "Apache-2.0", "CMAA2 anti-aliasing"},  // XPS360 cmaa2
       // XPS360 lsfg: frame generation (Lossless Scaling, AMD FSR 3).
       {"PS5SX2 (Swordpdf)", "GPL-3.0-or-later",
        "frame generation: the FSR 3 and Lossless Scaling ports"},

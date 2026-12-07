@@ -31,7 +31,13 @@ struct XePqPush {
 [[vk::binding(6, 0)]] Texture2D<float4> xe_pq_blend;
 
 #define SMAA_CUSTOM_SL 1
+// XPS360 smu: Anti-aliasing 3 = SMAA Ultra (its edge + weight passes are
+// built with XPS360_SMAA_ULTRA; the blend pass is the same for both).
+#if XPS360_SMAA_ULTRA
+#define SMAA_PRESET_ULTRA 1
+#else
 #define SMAA_PRESET_HIGH 1
+#endif
 #define SMAA_RT_METRICS xe_pq.rt
 #define SMAATexture2D(tex) Texture2D<float4> tex
 #define SMAATexturePass2D(tex) tex

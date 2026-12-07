@@ -6468,5 +6468,230 @@
   "en": "system",
   "where": "metro_styles.inc:640",
   "field": "title"
+ },
+ {
+  "en": "Cover art",
+  "where": "metro_cover.inc",
+  "field": "header"
+ },
+ {
+  "en": "Cover",
+  "where": "metro_cover.inc",
+  "field": "label"
+ },
+ {
+  "en": "Background",
+  "where": "metro_cover.inc",
+  "field": "label"
+ },
+ {
+  "en": "Your own",
+  "where": "metro_cover.inc",
+  "field": "value"
+ },
+ {
+  "en": "Downloaded",
+  "where": "metro_cover.inc",
+  "field": "value"
+ },
+ {
+  "en": "Pick a picture for this game's cover: a JPG or PNG on a USB drive (its top folder or a covers folder) or in /data/xps360/covers on the console. Any file name. No internet needed.",
+  "where": "metro_cover.inc",
+  "field": "help"
+ },
+ {
+  "en": "Pick a picture for the background behind this game (best 1280 x 720 or bigger): a JPG or PNG on a USB drive (its top folder or a covers folder) or in /data/xps360/covers on the console. Any file name.",
+  "where": "metro_cover.inc",
+  "field": "help"
+ },
+ {
+  "en": "Pick a cover",
+  "where": "metro_cover.inc",
+  "field": "title"
+ },
+ {
+  "en": "Pick a background",
+  "where": "metro_cover.inc",
+  "field": "title"
+ },
+ {
+  "en": "Reset",
+  "where": "metro_cover.inc",
+  "field": "label"
+ },
+ {
+  "en": "Removes your own cover and background for this game. The downloaded ones come back (with internet).",
+  "where": "metro_cover.inc",
+  "field": "help"
+ },
+ {
+  "en": "Nothing to reset",
+  "where": "metro_cover.inc",
+  "field": "title"
+ },
+ {
+  "en": "This game has no pictures of its own.",
+  "where": "metro_cover.inc",
+  "field": "message"
+ },
+ {
+  "en": "Reset cover art?",
+  "where": "metro_cover.inc",
+  "field": "title"
+ },
+ {
+  "en": "Your own cover and background for this game are removed. The picture files you picked them from stay.",
+  "where": "metro_cover.inc",
+  "field": "message"
+ },
+ {
+  "en": "Or copy the pictures yourself: /data/xps360/launcher/covers/{0}.jpg for the cover and {0}-background.jpg for the background (PNG works too).",
+  "where": "metro_cover.inc",
+  "field": "help"
+ },
+ {
+  "en": "{} x {}: too big (4096 x 4096 at most)",
+  "where": "metro_cover.inc",
+  "field": "sub"
+ },
+ {
+  "en": "Not a picture this app can read",
+  "where": "metro_cover.inc",
+  "field": "sub"
+ },
+ {
+  "en": "Can't use this picture",
+  "where": "metro_cover.inc",
+  "field": "title"
+ },
+ {
+  "en": "Use a JPG or PNG picture of 4096 x 4096 or smaller.",
+  "where": "metro_cover.inc",
+  "field": "message"
+ },
+ {
+  "en": "Not set",
+  "where": "metro_cover.inc",
+  "field": "title"
+ },
+ {
+  "en": "The picture is not there any more.",
+  "where": "art.cc",
+  "field": "message"
+ },
+ {
+  "en": "The picture is too big (4096 x 4096 at most).",
+  "where": "art.cc",
+  "field": "message"
+ },
+ {
+  "en": "Not a JPG or PNG picture.",
+  "where": "art.cc",
+  "field": "message"
+ },
+ {
+  "en": "The picture could not be saved.",
+  "where": "art.cc",
+  "field": "message"
+ },
+ {
+  "en": "No pictures found",
+  "where": "metro_cover.inc",
+  "field": "label"
+ },
+ {
+  "en": "Copy a JPG or PNG picture to a USB drive (its top folder or a covers folder), or to /data/xps360/covers on the console over FTP, then open this again.",
+  "where": "metro_cover.inc",
+  "field": "help"
+ },
+ {
+  "en": "1 picture",
+  "where": "metro_cover.inc",
+  "field": "subtitle"
+ },
+ {
+  "en": "{} pictures",
+  "where": "metro_cover.inc",
+  "field": "subtitle"
+ },
+ {
+  "en": "Intel CMAA 2: clean edges, keeps texture detail",
+  "where": "metro_picture.inc",
+  "field": "choice_help"
+ },
+ {
+  "en": "Snapdragon Game Super Resolution: clean edges, no sharpened pixels",
+  "where": "metro_picture.inc",
+  "field": "choice_help"
+ },
+ {
+  "en": "SMAA at its highest quality: long and diagonal edges too, a little heavier",
+  "where": "metro_picture.inc",
+  "field": "choice_help"
+ },
+ {
+  "en": "The game could not start",
+  "where": "metro_home.cc",
+  "field": "title"
+ },
+ {
+  "en": "{} could not be started (error {}). The game file may be damaged or in a format XPS360 can't read.",
+  "where": "metro_home.cc",
+  "field": "message"
+ },
+ {
+  "en": "Debanding",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "CRT filter",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Smooths colour stripes in skies, fog and glow.",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Scanlines and darker corners, like an old TV.",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "The game's own picture",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Smooth colour fades: no stripes in skies, fog and glow",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "A clean picture",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Soft scanlines and corners",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Strong scanlines and corners, like an old TV",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Some games show colour fades as stripes (banding) in dark skies, fog and glow. Debanding smooths them into an even fade; edges and texture detail are kept.",
+  "where": "metro_picture.inc",
+  "field": "label"
+ },
+ {
+  "en": "Scanlines on the game's lines and darker corners, like an old TV. Nice with Arcade games. The Guide is never filtered.",
+  "where": "metro_picture.inc",
+  "field": "label"
  }
 ]

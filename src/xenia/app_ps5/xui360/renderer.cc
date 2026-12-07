@@ -56,6 +56,7 @@ struct Renderer::Texture {
   uint32_t bytes_per_pixel = 4;
   int up_y0 = 0, up_y1 = 0;
   bool initialized = false;
+  bool external = false;  // XPS360 olay: someone else's view, not destroyed here
 };
 
 struct Renderer::Slot {
@@ -99,6 +100,7 @@ Renderer::~Renderer() {
   }
   for (auto& t : textures_) {
     if (!t) continue;
+    if (t->external) continue;  // XPS360 olay
     if (t->view) dfn.vkDestroyImageView(dev, t->view, nullptr);
     if (t->image) dfn.vkDestroyImage(dev, t->image, nullptr);
     if (t->memory) dfn.vkFreeMemory(dev, t->memory, nullptr);
@@ -128,6 +130,8 @@ Renderer::~Renderer() {
   if (pipeline_layout_) dfn.vkDestroyPipelineLayout(dev, pipeline_layout_, nullptr);
   if (set_layout_) dfn.vkDestroyDescriptorSetLayout(dev, set_layout_, nullptr);
   if (render_pass_) dfn.vkDestroyRenderPass(dev, render_pass_, nullptr);
+  if (layer_pipeline_) dfn.vkDestroyPipeline(dev, layer_pipeline_, nullptr);  // XPS360 olay
+  if (layer_pass_) dfn.vkDestroyRenderPass(dev, layer_pass_, nullptr);
 }
 
 bool Renderer::Initialize() {
@@ -519,10 +523,12 @@ void Renderer::ReleaseTextures(bool all) {
       continue;
     }
     if (auto& t = textures_[id]) {
-      texture_bytes_ -= uint64_t(t->width) * t->height * 4;
-      dfn.vkDestroyImageView(dev, t->view, nullptr);
-      dfn.vkDestroyImage(dev, t->image, nullptr);
-      dfn.vkFreeMemory(dev, t->memory, nullptr);
+      if (!t->external) {  // XPS360 olay: not ours to destroy
+        texture_bytes_ -= uint64_t(t->width) * t->height * 4;
+        dfn.vkDestroyImageView(dev, t->view, nullptr);
+        dfn.vkDestroyImage(dev, t->image, nullptr);
+        dfn.vkFreeMemory(dev, t->memory, nullptr);
+      }
       free_sets_.push_back(t->set);
       t.reset();
       free_ids_.push_back(id);
@@ -533,16 +539,18 @@ void Renderer::ReleaseTextures(bool all) {
 }
 
 VkFramebuffer Renderer::FramebufferFor(VkImageView view, uint64_t version,
-                                       uint32_t width, uint32_t height) {
+                                       uint32_t width, uint32_t height,
+                                       VkRenderPass pass) {
+  if (!pass) pass = render_pass_;  // XPS360 olay: or the layer's pass
   for (const Framebuffer& fb : framebuffers_) {
     if (fb.view == view && fb.version == version && fb.width == width &&
-        fb.height == height) {
+        fb.height == height && fb.pass == pass) {
       return fb.framebuffer;
     }
   }
   const auto& dfn = device_->functions();
   const VkDevice dev = device_->device();
-  if (framebuffers_.size() >= 6) {
+  if (framebuffers_.size() >= 10) {  // XPS360 olay: + the layers (was 6)
     // A new guest-output image set (resize): nothing old may still be in use.
     WaitAllSlots();
     for (auto& fb : framebuffers_) {
@@ -551,7 +559,7 @@ VkFramebuffer Renderer::FramebufferFor(VkImageView view, uint64_t version,
     framebuffers_.clear();
   }
   VkFramebufferCreateInfo fc = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-  fc.renderPass = render_pass_;
+  fc.renderPass = pass;
   fc.attachmentCount = 1;
   fc.pAttachments = &view;
   fc.width = width;
@@ -561,7 +569,7 @@ VkFramebuffer Renderer::FramebufferFor(VkImageView view, uint64_t version,
   if (dfn.vkCreateFramebuffer(dev, &fc, nullptr, &framebuffer) != VK_SUCCESS) {
     return VK_NULL_HANDLE;
   }
-  framebuffers_.push_back({view, version, width, height, framebuffer});
+  framebuffers_.push_back({view, version, width, height, framebuffer, pass});
   return framebuffer;
 }
 
@@ -865,8 +873,10 @@ void Renderer::RecordFrameCopy(VkCommandBuffer cmd, VkImage image) {
 
 bool Renderer::Record(VkImage image, VkImageView view, uint64_t image_version,
                       uint32_t width, uint32_t height, const DrawList& list,
-                      bool snapshot, bool copy_frame) {
+                      bool snapshot, bool copy_frame, const LayerTarget* layer) {
   const auto& dfn = device_->functions();
+  // XPS360 olay: into the overlay's own layer (its pass, size and pipeline).
+  if (layer && !(overlay_ && EnsureLayerPass())) return false;
   const VkDevice dev = device_->device();
   const uint32_t slot_index = uint32_t(frame_ % kSlots);
   Slot& slot = *slots_[slot_index];
@@ -904,7 +914,11 @@ bool Renderer::Record(VkImage image, VkImageView view, uint64_t image_version,
                                  slot.vertex_memory_type, 0,
                                  slot.vertex_memory_size, vbytes);
   }
-  VkFramebuffer framebuffer = FramebufferFor(view, image_version, width, height);
+  const uint32_t tw = layer ? layer->width : width;   // XPS360 olay: the target
+  const uint32_t th = layer ? layer->height : height;
+  VkFramebuffer framebuffer =
+      layer ? FramebufferFor(layer->view, layer->version, tw, th, layer_pass_)
+            : FramebufferFor(view, image_version, width, height);
   if (!framebuffer) return false;
 
   VkCommandBuffer cmd = slot.command_buffer;
@@ -933,20 +947,21 @@ bool Renderer::Record(VkImage image, VkImageView view, uint64_t image_version,
   if (backdrop) RecordBackdrop(cmd, image);
 
   VkClearValue clear = {};
-  clear.color.float32[3] = 1.0f;
+  clear.color.float32[3] = layer ? 0.0f : 1.0f;  // XPS360 olay: transparent
   VkRenderPassBeginInfo rb = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-  rb.renderPass = render_pass_;
+  rb.renderPass = layer ? layer_pass_ : render_pass_;
   rb.framebuffer = framebuffer;
-  rb.renderArea.extent = {width, height};
+  rb.renderArea.extent = {tw, th};
   rb.clearValueCount = 1;
   rb.pClearValues = &clear;
   dfn.vkCmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
-  VkViewport viewport = {0.0f, 0.0f, float(width), float(height), 0.0f, 1.0f};
+  VkViewport viewport = {0.0f, 0.0f, float(tw), float(th), 0.0f, 1.0f};
   dfn.vkCmdSetViewport(cmd, 0, 1, &viewport);
-  VkRect2D scissor = {{0, 0}, {width, height}};
+  VkRect2D scissor = {{0, 0}, {tw, th}};
   dfn.vkCmdSetScissor(cmd, 0, 1, &scissor);
-  dfn.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
-  const float inv_size[2] = {1.0f / float(width), 1.0f / float(height)};
+  dfn.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                        layer ? layer_pipeline_ : pipeline_);
+  const float inv_size[2] = {1.0f / float(tw), 1.0f / float(th)};
   dfn.vkCmdPushConstants(cmd, pipeline_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0,
                          sizeof(inv_size), inv_size);
   VkDeviceSize offset = 0;
@@ -1324,6 +1339,110 @@ bool Renderer::Submit() {
   slot.submitted = true;
   ++frame_;
   return true;
+}
+
+// XPS360 olay: the in-game overlay's own layer - an RGBA8 render pass that
+// starts transparent and leaves the image for the presenter's paint to sample
+// (SHADER_READ_ONLY), and the UI pipeline for it. Made on first use.
+bool Renderer::EnsureLayerPass() {
+  if (layer_pipeline_) return true;
+  const auto& dfn = device_->functions();
+  const VkDevice dev = device_->device();
+  if (!layer_pass_) {
+    VkAttachmentDescription a = {};
+    a.format = VK_FORMAT_R8G8B8A8_UNORM;
+    a.samples = VK_SAMPLE_COUNT_1_BIT;
+    a.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    a.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    a.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    a.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    a.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription sp = {};
+    sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    sp.colorAttachmentCount = 1;
+    sp.pColorAttachments = &ref;
+    VkSubpassDependency d[2] = {};
+    // The paint's earlier reads of this layer, then its next reads of ours.
+    d[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    d[0].dstSubpass = 0;
+    d[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    d[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    d[0].srcAccessMask = 0;
+    d[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    d[1].srcSubpass = 0;
+    d[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    d[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    d[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    d[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    d[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    VkRenderPassCreateInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    rp.attachmentCount = 1;
+    rp.pAttachments = &a;
+    rp.subpassCount = 1;
+    rp.pSubpasses = &sp;
+    rp.dependencyCount = 2;
+    rp.pDependencies = d;
+    if (dfn.vkCreateRenderPass(dev, &rp, nullptr, &layer_pass_) != VK_SUCCESS) {
+      XELOGE("XPS360 olay: layer render pass failed");
+      layer_pass_ = VK_NULL_HANDLE;
+      return false;
+    }
+  }
+  if (!CreatePipelineFor(layer_pass_, &layer_pipeline_)) {
+    XELOGE("XPS360 olay: layer pipeline failed");
+    layer_pipeline_ = VK_NULL_HANDLE;
+    return false;
+  }
+  XELOGI("XPS360 olay: overlay layer pass ready");
+  return true;
+}
+
+TextureId Renderer::AddExternalTexture(VkImageView view, int width, int height) {
+  if (!view || (textures_.size() >= kMaxTextures && free_ids_.empty())) {
+    return kAnyTexture;
+  }
+  const auto& dfn = device_->functions();
+  const VkDevice dev = device_->device();
+  auto t = std::make_unique<Texture>();
+  t->width = width;
+  t->height = height;
+  t->view = view;
+  t->external = true;
+  t->initialized = true;
+  if (!free_sets_.empty()) {
+    t->set = free_sets_.back();
+    free_sets_.pop_back();
+  } else {
+    VkDescriptorSetAllocateInfo da = {
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    da.descriptorPool = descriptor_pool_;
+    da.descriptorSetCount = 1;
+    da.pSetLayouts = &set_layout_;
+    if (dfn.vkAllocateDescriptorSets(dev, &da, &t->set) != VK_SUCCESS) {
+      return kAnyTexture;
+    }
+  }
+  VkDescriptorImageInfo ii = {sampler_, view,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+  w.dstSet = t->set;
+  w.dstBinding = 0;
+  w.descriptorCount = 1;
+  w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  w.pImageInfo = &ii;
+  dfn.vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+  TextureId id;
+  if (!free_ids_.empty()) {
+    id = free_ids_.back();
+    free_ids_.pop_back();
+    textures_[id] = std::move(t);
+  } else {
+    id = TextureId(textures_.size());
+    textures_.push_back(std::move(t));
+  }
+  return id;
 }
 
 }  // namespace xps360::xui

@@ -9,6 +9,8 @@
 
 #include "xenia/kernel/xthread.h"
 
+#include <cstring>  // XPS360 irq0
+
 #if XE_PLATFORM_LINUX || XE_PLATFORM_ANDROID || XE_PLATFORM_MAC
 #include <pthread.h>
 #endif
@@ -437,6 +439,14 @@ X_STATUS XThread::Create() {
     XELOGW("Unable to allocate thread state block");
     return X_STATUS_NO_MEMORY;
   }
+  // XPS360 irq0 (GitHub issue #20, Sonic the Hedgehog stuck loading): a new
+  // thread starts at PASSIVE_LEVEL with a clean PCR. The guarded block can
+  // hold an older block's bytes, and the process thread-list spinlock below
+  // runs on this PCR before it is filled in: an old IRQL byte (48 seen) made
+  // its release keep IRQL 2, so the thread began at DISPATCH_LEVEL, its busy
+  // waits could never be preempted and the threads behind it on its CPU never
+  // ran (the loader waited for them forever).
+  std::memset(memory()->TranslateVirtual(pcr_address_), 0, 0x2D8);
 
   // Allocate processor thread state.
   // This is thread safe.

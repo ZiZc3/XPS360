@@ -37,6 +37,8 @@ enum Kind : uint32_t {
   kLine = 5,    // capsule, p = ax ay bx by, u = half thickness
   kStroke = 6,  // round rect outline, p = half w, half h, radius, half thick
   kBlur = 7,    // ui4: texture, 9-tap tent, p = texel u, texel v (frosted)
+  kPremul = 8,  // XPS360 olay: premultiplied-alpha texture as it is
+  kCrt = 9,     // XPS360 crt: scanlines + corners, p = px per line, line, corner, top
 };
 
 // 48 bytes, the pipeline's one vertex binding.
@@ -99,9 +101,22 @@ class Renderer {
   // XPS360 xbla: |copy_frame| (overlay): first also copies |image| whole to
   // frame() - the overlay's own repaints draw it under the Guide, so they
   // look like the game's frames (the repainted image holds an older one).
+  // XPS360 olay: |layer| (overlay only): the list is drawn into that RGBA8
+  // image instead (cleared to transparent, left SHADER_READ_ONLY, its own
+  // size); |image| is still the game's frame the snapshot / copy read.
+  struct LayerTarget {
+    VkImage image;
+    VkImageView view;
+    uint64_t version;
+    uint32_t width, height;
+  };
   bool Record(VkImage image, VkImageView view, uint64_t image_version,
               uint32_t width, uint32_t height, const DrawList& list,
-              bool snapshot = false, bool copy_frame = false);
+              bool snapshot = false, bool copy_frame = false,
+              const LayerTarget* layer = nullptr);
+  // XPS360 olay: an image someone else owns (SHADER_READ_ONLY when drawn)
+  // as a texture of this renderer; the view is never destroyed here.
+  TextureId AddExternalTexture(VkImageView view, int width, int height);
   bool Submit();
   // ui4: the backdrop texture (kAnyTexture until a snapshot was recorded).
   TextureId backdrop() const {
@@ -150,7 +165,11 @@ class Renderer {
   void RecordBackdrop(VkCommandBuffer cmd, VkImage image);
   bool EnsureVertexCapacity(Slot& slot, size_t bytes);
   VkFramebuffer FramebufferFor(VkImageView view, uint64_t version,
-                               uint32_t width, uint32_t height);
+                               uint32_t width, uint32_t height,
+                               VkRenderPass pass = VK_NULL_HANDLE);
+  bool EnsureLayerPass();  // XPS360 olay
+  VkRenderPass layer_pass_ = VK_NULL_HANDLE;
+  VkPipeline layer_pipeline_ = VK_NULL_HANDLE;
   void WaitAllSlots();
   void SyncGlyphs();          // XPS360 lang
   bool CreateGlyphTexture();  // XPS360 lang
@@ -176,6 +195,7 @@ class Renderer {
     uint64_t version;
     uint32_t width, height;
     VkFramebuffer framebuffer;
+    VkRenderPass pass;  // XPS360 olay
   };
   std::vector<Framebuffer> framebuffers_;
   uint64_t frame_ = 0;
