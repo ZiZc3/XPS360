@@ -17,7 +17,7 @@
 
 ## What is XPS360?
 
-XPS360 is an Xbox 360 emulator for the PlayStation 5, running as a native app. It is built on **[Xenia Edge](https://github.com/has207/xenia-edge)** and the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).
+XPS360 is an Xbox 360 emulator for the PlayStation 5, running as a native app. It is built on **[Xenia Edge](https://github.com/has207/xenia-edge)** and the [**ReXGlue SDK**](https://github.com/rexglue/rexglue-sdk).
 
 The Xbox 360 has a PowerPC CPU, so its code has to be translated. XPS360 **compiles each game's code into real PS5 code** and keeps it, so from the next launch on the game runs natively from its first frame. Graphics are drawn through Vulkan.
 
