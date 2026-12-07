@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <code>v1.3</code> &nbsp;&middot;&nbsp;
+  <code>v1.5</code> &nbsp;&middot;&nbsp;
   <code>GPL-3.0</code>
 </p>
 
@@ -30,8 +30,8 @@ The Xbox 360 has a PowerPC CPU, so its code has to be translated. XPS360 **compi
 - Achievements as PS5 trophies or Xbox 360 pop-ups
 - In-game Guide, up to 4 profiles and 4 players
 - DualSense HD haptics and adaptive triggers
-- Anti-aliasing: FXAA, SMAA, CAS sharpening
-- Upscaling: AMD FSR 1, NVIDIA NIS
+- Anti-aliasing: Intel CMAA 2, SMAA, SMAA Ultra, CAS sharpening
+- Upscaling: Snapdragon GSR, AMD FSR, NVIDIA NIS
 - Frame generation: AMD FSR 3, Lossless Scaling (your own Lossless.dll)
 - Game patches (60 FPS, widescreen), cheats, DLC and title updates per game
   and much more.
