@@ -3,7 +3,7 @@
 **Developer: AZiZ**
 
 XPS360 is an Xbox 360 emulator for PS5, built on Xenia Edge. The same list is in the
-app: Settings > About.
+app: Settings > About (new launcher, `ps5_launcher_v2`).
 
 | Project | Licence | What XPS360 uses it for |
 |---|---|---|
@@ -33,6 +33,8 @@ app: Settings > About.
 | SMAA (Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez) | MIT | SMAA 1x anti-aliasing, as ported to XPSemu; SMAA.hlsl + area / search textures from iryoku/smaa 71c806a in `src/xenia/gpu/shaders/xps360_smaa.hlsli` and `src/xenia/gpu/vulkan/xps360_smaa_*.h` |
 | NVIDIA FXAA 3.11 (Timothy Lottes) | BSD 3-Clause | FXAA anti-aliasing (Xenia's pass, tuned as XPSemu's: edges only); `third_party/fxaa` |
 | NVIDIA Image Scaling SDK v1.0.3 | MIT | NVIDIA NIS upscaling (NVScaler + NVSharpen, Settings > Display > Upscaling); `src/xenia/ui/vulkan/nis/`, licence in `src/xenia/ui/vulkan/nis/LICENSE.txt` |
+| Qualcomm Snapdragon Game Super Resolution 1 | BSD 3-Clause | SGSR upscaling (Settings > Display > Upscaling), in 2x steps; `src/xenia/ui/vulkan/sgsr/`, licence in `src/xenia/ui/vulkan/sgsr/LICENSE.txt` |
+| Intel CMAA 2 (Conservative Morphological Anti-Aliasing 2.0) | Apache 2.0 | CMAA 2 anti-aliasing (replaces FXAA in the menus); `src/xenia/gpu/vulkan/cmaa2/`, licence in `src/xenia/gpu/vulkan/cmaa2/LICENSE.txt` |
 | Vulkan Memory Allocator (AMD) | MIT | GPU memory |
 | glslang / SPIRV-Tools / SPIRV-Headers (Khronos) | BSD-3 / Apache-2.0 | shader translation |
 | Dear ImGui | MIT | debug panels and the classic launcher |
@@ -56,6 +58,7 @@ app: Settings > About.
 | XPSemu | GPL-2.0 (xemu) | our original Xbox emulator for PS5: haptics, adaptive trigger presets, launcher ideas |
 | Droid Sans Fallback (Google) | Apache-2.0 | the Japanese and Chinese language names in the dashboard font |
 | Noto Sans KR (Google) | SIL OFL 1.1 | the Korean language name in the dashboard font |
+| Cairo (The Cairo Project Authors, Google Fonts) | SIL OFL 1.1 | the Arabic dashboard text (OFL text ships in the app) |
 | Aurora JTAG/RGH Trainer Pack Repository ([StonedModder](https://github.com/StonedModder/Aurora-JTAG-RGH-Trainer-Pack-Repository)) | each trainer by its authors | the trainers in Game Options > Cheats: downloaded on the console from the repository when you ask for them, never shipped in the app |
 | ReXGlue SDK (Tom Clay) | BSD 3-Clause | its code generator builds the per-game native CPU modules (XPS360 Native) |
 | XenDroid (rfandango) | BSD 3-Clause (Xenia) | POSIX core fixes and per-game ideas (mid-frame submission, package handling) |
