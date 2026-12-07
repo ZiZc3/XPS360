@@ -3,7 +3,7 @@
 **Developer: AZiZ**
 
 XPS360 is an Xbox 360 emulator for PS5, built on Xenia Edge. The same list is in the
-app: Settings > About (new launcher, `ps5_launcher_v2`).
+app: Settings > About.
 
 | Project | Licence | What XPS360 uses it for |
 |---|---|---|
